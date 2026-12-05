@@ -7,6 +7,12 @@
   <meta http-equiv="Pragma" content="no-cache" />
   <meta http-equiv="Expires" content="0" />
   <title>ระบบจองรถราชการ สำนักงานสหกรณ์จังหวัดขอนแก่น</title>
+  <meta name="theme-color" content="#0d47a1" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="จองรถราชการ" />
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
+  <script src="./install.js" defer></script>
 
   <!-- Google Fonts -->
   <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@300;400;500;600;700&family=IBM+Plex+Sans+Thai:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
@@ -68,8 +74,9 @@
       z-index: 5000;
       min-height: 100vh;
       display: flex;
-      align-items: center;
+      align-items: safe center;
       justify-content: center;
+      overflow-y: auto;
       padding: 24px;
       background: linear-gradient(135deg, #f0f4ff 0%, #e3f2fd 100%);
     }
@@ -175,6 +182,35 @@
       font-size: 14px;
       font-weight: 700;
     }
+
+    .login-install {
+      min-height: 44px;
+      padding: 6px 14px;
+      border: 0;
+      border-radius: 8px;
+      background: #e3f2fd;
+      color: #0a3675;
+      font: inherit;
+      font-weight: 700;
+    }
+
+    [data-install-app][hidden] { display: none !important; }
+
+    #install-help {
+      position: fixed;
+      inset: 0;
+      margin: auto;
+      width: min(440px, calc(100% - 32px));
+      max-height: calc(100% - 32px);
+      padding: 24px;
+      border: 0;
+      border-radius: 12px;
+      background: #fff;
+      color: #1a1a2e;
+    }
+
+    #install-help::backdrop { background: rgba(10, 30, 62, 0.6); }
+    #install-help h2 { font-size: 1.35rem; }
 
     @media (max-width: 576px) {
       .login-card {
@@ -3981,6 +4017,7 @@
     <input type="password" class="login-input" id="login-password" placeholder="รหัสผ่านระบบ" autocomplete="current-password" />
     <button type="submit" class="login-button" id="login-button">เข้าสู่ระบบ</button>
     <div class="login-error" id="login-error"></div>
+    <button type="button" class="login-install" data-install-app hidden>ติดตั้งแอป</button>
   </form>
 </div>
 
@@ -4062,6 +4099,9 @@
   </nav>
 
   <div class="sidebar-footer">
+    <button type="button" class="nav-item" data-install-app hidden>
+      <i class="bi bi-download nav-icon" aria-hidden="true"></i> ติดตั้งแอป
+    </button>
     <div class="developer-credit">
       <div class="credit-label">พัฒนาโดย</div>
       <div class="credit-name">นายนิธิกร เสริมปรุงสุข <span class="credit-role-inline">นักวิชาการสหกรณ์</span></div>
@@ -4728,6 +4768,15 @@
   </div>
 
 </div><!-- /main-wrapper -->
+
+<dialog id="install-help" aria-labelledby="install-help-title">
+  <h2 id="install-help-title">ติดตั้งแอปจองรถราชการ</h2>
+  <p><strong>Android</strong> เปิดเว็บใน Chrome แล้วแตะเมนู ⋮ → เพิ่มลงในหน้าจอหลัก → ติดตั้ง</p>
+  <p><strong>iPhone</strong> เปิดเว็บใน Safari แล้วแตะ แชร์ → เพิ่มไปยังหน้าจอโฮม ถ้ามีตัวเลือก “เปิดเป็นเว็บแอป” ให้เปิดไว้ แล้วแตะ “เพิ่ม”</p>
+  <form method="dialog">
+    <button class="login-install" autofocus>ปิด</button>
+  </form>
+</dialog>
 
 <!-- ============================================================
      SCRIPTS
