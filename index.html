@@ -45,7 +45,7 @@
       --success:        #2e7d32;
       --warning:        #f57c00;
       --danger:         #c62828;
-      --sidebar-w:      260px;
+      --sidebar-w:      220px;
       --header-h:       64px;
       --radius:         12px;
       --shadow:         0 4px 20px rgba(13,71,161,0.12);
@@ -294,6 +294,38 @@
     }
 
     .sidebar-nav { flex: 1; padding: 16px 12px; overflow-y: auto; }
+
+    .sidebar-collapse-row {
+      display: flex;
+      justify-content: flex-end;
+      padding: 0 12px 10px;
+    }
+
+    .sidebar-collapse-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      padding: 8px 12px;
+      border: 1px solid rgba(255,255,255,0.28);
+      border-radius: 10px;
+      background: rgba(5,35,80,0.28);
+      color: rgba(255,255,255,0.88);
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 600;
+      line-height: 1;
+      cursor: pointer;
+      transition: var(--transition);
+    }
+
+    .sidebar-collapse-btn:hover,
+    .sidebar-collapse-btn:focus-visible {
+      background: rgba(255,255,255,0.14);
+      border-color: rgba(255,255,255,0.55);
+      color: #fff;
+      outline: none;
+    }
 
     .nav-section-label {
       color: rgba(255,255,255,0.45);
@@ -1048,8 +1080,8 @@
     #page-my-bookings .my-col-department { width: 8.5%; }
     #page-my-bookings .my-col-driver-car { width: 15%; }
     #page-my-bookings .my-col-use-date { width: 10%; }
-    #page-my-bookings .my-col-purpose-place { width: 19%; }
-    #page-my-bookings .my-col-permission { width: 13.5%; }
+    #page-my-bookings .my-col-purpose-place { width: 22.5%; }
+    #page-my-bookings .my-col-permission { width: 10%; }
     #page-my-bookings .my-col-status { width: 11%; }
 
     .vehicle-request-status {
@@ -4097,6 +4129,13 @@
     </button>
 
   </nav>
+
+  <div class="sidebar-collapse-row">
+    <button type="button" class="sidebar-collapse-btn" onclick="toggleSidebar()" title="ซ่อนแถบเมนู" aria-label="ซ่อนแถบเมนู">
+      <i class="bi bi-layout-sidebar-inset-reverse" aria-hidden="true"></i>
+      <span>ซ่อนเมนู</span>
+    </button>
+  </div>
 
   <div class="sidebar-footer">
     <button type="button" class="nav-item" data-install-app hidden>
