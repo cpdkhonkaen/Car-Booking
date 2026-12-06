@@ -480,7 +480,9 @@
     }
 
     #btn-toggle {
-      width: 36px; height: 36px;
+      height: 36px;
+      gap: 6px;
+      padding: 0 10px;
       border: none;
       background: var(--accent-soft);
       border-radius: 8px;
@@ -494,29 +496,14 @@
 
     #btn-toggle:hover { background: var(--primary); color: #fff; }
 
-    #btn-toggle .show-menu-label { display: none; }
-    #btn-toggle .hide-menu-label {
-      position: absolute;
-      width: 1px;
-      height: 1px;
-      overflow: hidden;
-      clip-path: inset(50%);
-      white-space: nowrap;
-    }
-
-    #main-wrapper.expanded #btn-toggle {
-      width: auto;
-      gap: 6px;
-      padding: 0 10px;
-    }
-
-    #main-wrapper.expanded #btn-toggle .show-menu-label {
-      display: inline;
+    #btn-toggle span {
       font-size: 12px;
       font-weight: 700;
       white-space: nowrap;
     }
 
+    #btn-toggle .show-menu-label { display: none; }
+    #main-wrapper.expanded #btn-toggle .show-menu-label { display: inline; }
     #main-wrapper.expanded #btn-toggle .hide-menu-label { display: none; }
 
     .topbar-title {
@@ -1061,9 +1048,15 @@
 
     #page-my-bookings .my-bookings-table {
       table-layout: fixed;
-      min-width: 1200px;
       border-collapse: separate;
       border-spacing: 0;
+    }
+
+    #page-my-bookings .my-bookings-table th,
+    #page-my-bookings .my-bookings-table td {
+      padding-inline: clamp(4px, 0.75vw, 14px);
+      white-space: normal;
+      overflow-wrap: anywhere;
     }
 
     #page-my-bookings .my-bookings-table thead th {
@@ -1090,24 +1083,27 @@
       background: #eef6ff;
     }
 
-    #page-my-bookings .my-col-id {
-      width: 5.5%;
-      white-space: nowrap;
-    }
-
-    #page-my-bookings .my-col-id code {
-      white-space: nowrap;
-      word-break: keep-all;
-    }
-
+    #page-my-bookings .my-col-id { width: 6.5%; }
     #page-my-bookings .my-col-booked-date { width: 6%; }
-    #page-my-bookings .my-col-booker { width: 11.5%; }
+    #page-my-bookings .my-col-booker { width: 12%; }
     #page-my-bookings .my-col-department { width: 8.5%; }
     #page-my-bookings .my-col-driver-car { width: 15%; }
     #page-my-bookings .my-col-use-date { width: 10%; }
-    #page-my-bookings .my-col-purpose-place { width: 16.5%; }
+    #page-my-bookings .my-col-purpose-place { width: 14%; }
     #page-my-bookings .my-col-permission { width: 10%; }
-    #page-my-bookings .my-col-status { width: 17%; }
+    #page-my-bookings .my-col-status { width: 18%; }
+
+    #page-my-bookings .my-col-status .status-badge,
+    #page-my-bookings .my-col-status .booking-detail-mini-btn {
+      max-width: 100%;
+      padding-inline: clamp(4px, 0.65vw, 9px);
+      white-space: normal;
+      text-align: start;
+    }
+
+    #page-my-bookings .my-col-permission .vehicle-request-status {
+      padding-inline: clamp(3px, 0.6vw, 8px);
+    }
 
     .vehicle-request-status {
       display: inline-flex;
@@ -2700,8 +2696,6 @@
       #main-wrapper #btn-toggle .show-menu-label {
         display: inline;
         font-size: 11px;
-        font-weight: 700;
-        white-space: nowrap;
       }
       #main-wrapper #btn-toggle .hide-menu-label { display: none; }
       .page { padding: 16px; }
