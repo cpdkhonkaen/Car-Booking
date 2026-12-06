@@ -2987,6 +2987,7 @@
     .driver-icon-button.edit { background:#e3f2fd; border:1px solid #90caf9; color:#1565c0; }
     .driver-icon-button.leave { background:#fff8e1; border:1px solid #ffcc80; color:#ef6c00; }
     .driver-icon-button.delete { background:#ffebee; border:1px solid #ef9a9a; color:#c62828; }
+    .driver-icon-button.visibility { width:auto; padding:0 8px; gap:5px; white-space:nowrap; }
 
     @media (max-width: 992px) {
       .driver-card {
@@ -4743,10 +4744,15 @@
 
     <!-- Driver list -->
     <div class="card">
-      <div class="card-header-custom">
+      <div class="card-header-custom flex-wrap">
         <div class="header-icon blue-soft">👨‍✈️</div>
         <h5>รายชื่อคนขับรถทั้งหมด</h5>
-        <div style="display:flex; gap:8px; margin-left:auto;">
+        <div style="display:flex; gap:8px; margin-left:auto; flex-wrap:wrap;">
+          <select class="form-select form-select-sm w-auto" id="driver-visibility-filter"
+            aria-label="เลือกกลุ่มรายชื่อคนขับ" onchange="filterDriverCards()">
+            <option value="visible">รายชื่อที่แสดง</option>
+            <option value="hidden">รายชื่อที่ซ่อน</option>
+          </select>
           <div class="search-bar" style="max-width:220px;">
             <i class="bi bi-search" style="color:#aaa;"></i>
             <input type="text" placeholder="ค้นหาชื่อ..." id="driver-search" oninput="filterDriverCards()" />
@@ -4897,6 +4903,7 @@ const DATA_MUTATION_FUNCTIONS = new Set([
 ]);
 
 const DARK_MODE_KEY = 'vehicleBookingDarkMode';
+const HIDDEN_DRIVERS_KEY = 'vehicleBookingHiddenDriverIds';
 
 // ใส่ URL จาก Apps Script Deploy > Web app > /exec เมื่อต้องการรัน index บน GitHub/Vercel
 // ตัวอย่าง: https://script.google.com/macros/s/AKfycbxxxxxxxxxxxxxxxx/exec
@@ -5363,7 +5370,7 @@ function refreshVisibleDataView() {
     case 'calendar': if (APP.calendar) initCalendar(); break;
     case 'driver-schedule': renderDriverSchedule(); break;
     case 'vehicles': renderVehiclesTable(); break;
-    case 'drivers': renderDriverCards(APP.drivers); break;
+    case 'drivers': filterDriverCards(); break;
     case 'assign': loadAssignPage(); break;
   }
 }
@@ -6833,7 +6840,9 @@ function renderDriverSchedule() {
 
   const { value, year, month } = getDriverScheduleMonth();
   const days = getMonthDays(year, month);
-  const drivers = Array.isArray(APP.drivers) ? APP.drivers : [];
+  const hiddenIds = readHiddenDriverIds();
+  const drivers = APP.drivers.filter(driver => !hiddenIds.has(String(driver.ID)));
+  const summary = document.getElementById('driver-schedule-summary');
   const label = formatThaiMonthFilter(value);
   const button = document.getElementById('btn-driver-schedule-month');
   const title = document.getElementById('driver-schedule-title');
@@ -6841,7 +6850,8 @@ function renderDriverSchedule() {
   if (title) title.textContent = `ตารางงานคนขับรถ ${label}`;
 
   if (!drivers.length) {
-    container.innerHTML = '<div class="dashboard-empty">ยังไม่มีข้อมูลคนขับรถ</div>';
+    container.innerHTML = '<div class="dashboard-empty">ไม่มีรายชื่อคนขับที่แสดงในตาราง</div>';
+    if (summary) summary.textContent = '';
     return;
   }
 
@@ -6902,10 +6912,9 @@ function renderDriverSchedule() {
       <tbody>${rows}</tbody>
     </table>`;
 
-  const summary = document.getElementById('driver-schedule-summary');
   if (summary) {
     summary.innerHTML = `
-      <span>คนขับทั้งหมด: ${drivers.length} คน</span>
+      <span>คนขับที่แสดง: ${drivers.length} คน</span>
       <span>ช่วงเวลาที่มีงานขับ: ${driveCount} ช่อง</span>
       <span>ช่วงเวลาที่ลา: ${leaveCount} ช่อง</span>`;
   }
@@ -8925,16 +8934,44 @@ async function loadDrivers(force = false) {
 ============================================================== */
 async function loadDriversPage() {
   await loadDrivers();
-  const drivers = APP.drivers;
-  renderDriverCards(drivers);
+  filterDriverCards();
+}
+
+function readHiddenDriverIds() {
+  try {
+    const ids = JSON.parse(localStorage.getItem(HIDDEN_DRIVERS_KEY) || '[]');
+    return new Set(Array.isArray(ids) ? ids.map(String) : []);
+  } catch {
+    return new Set();
+  }
+}
+
+function toggleDriverVisibility(driverId) {
+  const hiddenIds = readHiddenDriverIds();
+  if (hiddenIds.has(driverId)) hiddenIds.delete(driverId);
+  else hiddenIds.add(driverId);
+
+  try {
+    localStorage.setItem(HIDDEN_DRIVERS_KEY, JSON.stringify([...hiddenIds]));
+  } catch {
+    Swal.fire({ icon:'error', title:'บันทึกการแสดงรายชื่อไม่ได้ในเบราว์เซอร์นี้' });
+    return;
+  }
+
+  filterDriverCards();
+  document.getElementById('driver-visibility-filter').focus();
 }
 
 function filterDriverCards() {
-  const q = document.getElementById('driver-search').value.toLowerCase();
-  renderDriverCards(APP.drivers.filter(d => d['ชื่อ'].toLowerCase().includes(q)));
+  const q = document.getElementById('driver-search').value.trim().toLowerCase();
+  const showHidden = document.getElementById('driver-visibility-filter').value === 'hidden';
+  const hiddenIds = readHiddenDriverIds();
+  const drivers = APP.drivers.filter(d => hiddenIds.has(String(d.ID)) === showHidden &&
+    String(d['ชื่อ'] || '').toLowerCase().includes(q));
+  renderDriverCards(drivers, showHidden);
 }
 
-function renderDriverCards(list) {
+function renderDriverCards(list, showHidden) {
   const container = document.getElementById('driver-cards-container');
   if (!list.length) {
     container.innerHTML = '<div class="col-12" style="text-align:center;color:#aaa;padding:40px;">ไม่พบข้อมูลคนขับ</div>';
@@ -8989,6 +9026,11 @@ function renderDriverCards(list) {
             </div>
           </div>
           <div class="driver-actions">
+            <button type="button" data-driver-id="${escapeAttr(d.ID)}"
+              onclick="toggleDriverVisibility(this.dataset.driverId)" class="driver-icon-button edit visibility">
+              <i class="bi ${showHidden ? 'bi-eye' : 'bi-eye-slash'}" aria-hidden="true"></i>
+              ${showHidden ? 'แสดงกลับ' : 'ซ่อนรายชื่อ'}
+            </button>
             <select onchange="changeDriverStatus('${d.ID}', this.value)"
               class="driver-status-select driver-status-top-select ${statusClass}"
               title="เปลี่ยนสถานะคนขับ">
