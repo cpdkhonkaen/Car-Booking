@@ -494,6 +494,31 @@
 
     #btn-toggle:hover { background: var(--primary); color: #fff; }
 
+    #btn-toggle .show-menu-label { display: none; }
+    #btn-toggle .hide-menu-label {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+
+    #main-wrapper.expanded #btn-toggle {
+      width: auto;
+      gap: 6px;
+      padding: 0 10px;
+    }
+
+    #main-wrapper.expanded #btn-toggle .show-menu-label {
+      display: inline;
+      font-size: 12px;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+
+    #main-wrapper.expanded #btn-toggle .hide-menu-label { display: none; }
+
     .topbar-title {
       font-size: 18px;
       font-weight: 700;
@@ -2664,6 +2689,21 @@
       #sidebar-overlay { display: block; opacity: 0; pointer-events: none; transition: opacity 0.3s; }
       #sidebar-overlay.show { opacity: 1; pointer-events: all; }
       #main-wrapper { margin-left: 0 !important; }
+      #main-wrapper #btn-toggle {
+        flex-direction: column;
+        width: 54px;
+        height: 42px;
+        gap: 2px;
+        padding: 0 3px;
+        line-height: 1;
+      }
+      #main-wrapper #btn-toggle .show-menu-label {
+        display: inline;
+        font-size: 11px;
+        font-weight: 700;
+        white-space: nowrap;
+      }
+      #main-wrapper #btn-toggle .hide-menu-label { display: none; }
       .page { padding: 16px; }
       .stat-value { font-size: 24px !important; }
     }
@@ -4131,7 +4171,7 @@
   </nav>
 
   <div class="sidebar-collapse-row">
-    <button type="button" class="sidebar-collapse-btn" onclick="toggleSidebar()" title="ซ่อนแถบเมนู" aria-label="ซ่อนแถบเมนู">
+    <button type="button" class="sidebar-collapse-btn" onclick="toggleSidebar(true)" title="ซ่อนแถบเมนู" aria-label="ซ่อนแถบเมนู">
       <i class="bi bi-layout-sidebar-inset-reverse" aria-hidden="true"></i>
       <span>ซ่อนเมนู</span>
     </button>
@@ -4168,8 +4208,10 @@
 
   <!-- TOPBAR -->
   <div id="topbar">
-    <button id="btn-toggle" onclick="toggleSidebar()">
-      <i class="bi bi-list"></i>
+    <button type="button" id="btn-toggle" onclick="toggleSidebar()" aria-controls="sidebar">
+      <i class="bi bi-list" aria-hidden="true"></i>
+      <span class="show-menu-label">แสดงเมนู</span>
+      <span class="hide-menu-label">ซ่อนเมนู</span>
     </button>
     <div class="topbar-title" id="page-title">📋 จองรถ</div>
     <div class="topbar-actions">
@@ -6878,14 +6920,15 @@ function renderDriverSchedule() {
 /* ==============================================================
    SIDEBAR TOGGLE
 ============================================================== */
-function toggleSidebar() {
-  if (window.innerWidth < 768) {
+function toggleSidebar(restoreFocus = false) {
+  if (window.matchMedia('(max-width: 768px)').matches) {
     document.getElementById('sidebar').classList.toggle('mobile-open');
     document.getElementById('sidebar-overlay').classList.toggle('show');
   } else {
     document.getElementById('sidebar').classList.toggle('collapsed');
     document.getElementById('main-wrapper').classList.toggle('expanded');
   }
+  if (restoreFocus) document.getElementById('btn-toggle').focus();
 }
 
 function closeSidebar() {
