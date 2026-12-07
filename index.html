@@ -2490,7 +2490,21 @@
         line-height: 1.45;
       }
 
+      #page-driver-schedule.page {
+        padding-inline: env(safe-area-inset-left, 0px) env(safe-area-inset-right, 0px);
+      }
+
+      #page-driver-schedule .driver-schedule-board {
+        border-inline: 0;
+        border-radius: 0;
+      }
+
+      #page-driver-schedule .driver-schedule-board > .card-body-custom {
+        padding: 12px 0 0;
+      }
+
       #driver-schedule-summary {
+        padding-inline: 12px;
         font-size: 12.5px;
         gap: 6px !important;
       }
@@ -2501,48 +2515,47 @@
         font-size: 12.5px;
       }
 
-      .driver-schedule-table-wrap {
-        border-radius: 10px;
-        max-height: 68vh;
-        -webkit-overflow-scrolling: touch;
+      #page-driver-schedule .driver-schedule-table-wrap {
+        border-inline: 0;
+        border-radius: 0;
         overscroll-behavior-x: contain;
       }
 
-      .driver-schedule-table .driver-name-cell {
-        width: 96px;
-        min-width: 96px;
-        max-width: 96px;
-        padding: 6px 6px;
+      #page-driver-schedule .driver-name-cell {
+        width: clamp(88px, 25vw, 116px);
+        min-width: clamp(88px, 25vw, 116px);
+        max-width: clamp(88px, 25vw, 116px);
+        padding: 5px 6px;
       }
 
-      .driver-schedule-table .driver-main-name {
-        display: -webkit-box;
-        -webkit-line-clamp: 2;
-        -webkit-box-orient: vertical;
-        overflow: hidden;
-        word-break: break-word;
-        font-size: 10.5px;
+      #page-driver-schedule tbody .driver-name-cell {
+        background-image: none;
+      }
+
+      #page-driver-schedule .driver-main-name {
+        overflow-wrap: anywhere;
+        font-size: 11px;
         line-height: 1.25;
       }
 
-      .driver-schedule-table .driver-sub-name,
-      .driver-schedule-table .driver-count {
+      #page-driver-schedule .driver-count {
         font-size: 9px;
+        padding: 1px 4px;
       }
 
-      .driver-schedule-table .day-head,
-      .driver-schedule-table .schedule-day-cell {
-        width: 31px;
-        min-width: 31px;
-        max-width: 31px;
+      #page-driver-schedule .day-head,
+      #page-driver-schedule .schedule-day-cell {
+        width: 32px;
+        min-width: 32px;
+        max-width: 32px;
       }
 
-      .driver-schedule-table .day-head {
+      #page-driver-schedule .day-head {
         padding: 5px 1px;
         font-size: 10px;
       }
 
-      .driver-schedule-table .weekday {
+      #page-driver-schedule .weekday {
         font-size: 8px;
       }
 
@@ -2556,15 +2569,15 @@
         font-weight: 800;
       }
 
-      .driver-schedule-table .schedule-day-cell {
+      #page-driver-schedule .schedule-day-cell {
         height: 50px;
       }
 
-      .schedule-period-row {
+      #page-driver-schedule .schedule-period-row {
         min-height: 24px;
       }
 
-      .schedule-period-row .schedule-mark {
+      #page-driver-schedule .schedule-period-row .schedule-mark {
         font-size: 8px;
       }
     }
@@ -2762,10 +2775,16 @@
       body.dark-mode #mobile-nav { background: #111c2e; border-top-color: #24364f; }
       body.dark-mode .mobile-nav-item { color: #e5edf8; }
 
+      body.app-active.mobile-nav-admin #mobile-nav {
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+      }
+
+      body.mobile-nav-admin .mobile-nav-item { font-size: clamp(10px, 3vw, 12px); line-height: 1.25; }
+
       #sidebar [data-mobile-shortcut="all"],
       body:not(.mobile-nav-admin) #sidebar [data-mobile-shortcut="booking"],
       body.mobile-nav-admin #sidebar [data-mobile-shortcut="admin"],
-      body:not(.mobile-nav-admin) #mobile-nav [data-page="admin"],
+      body:not(.mobile-nav-admin) #mobile-nav [data-admin-only],
       body.mobile-nav-admin #mobile-nav [data-page="booking"] { display: none; }
 
       #main-wrapper #btn-toggle {
@@ -4223,7 +4242,7 @@
       <span>Dashboard</span>
     </button>
 
-    <button class="nav-item" onclick="navigate('driver-schedule')">
+    <button class="nav-item" data-mobile-shortcut="admin" onclick="navigate('driver-schedule')">
       <i class="bi bi-calendar-week nav-icon"></i>
       <span>ตารางงานคนขับรถ</span>
     </button>
@@ -4774,7 +4793,7 @@
       </div>
     </div>
 
-    <div class="card">
+    <div class="card driver-schedule-board">
       <div class="card-header-custom">
         <div class="header-icon green-soft"><i class="bi bi-person-lines-fill"></i></div>
         <h5 id="driver-schedule-title">ตารางงานประจำเดือน</h5>
@@ -4786,7 +4805,7 @@
       </div>
       <div class="card-body-custom">
         <div id="driver-schedule-summary" style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px;color:#475569;font-weight:700;"></div>
-        <div class="driver-schedule-table-wrap">
+        <div class="driver-schedule-table-wrap" role="region" tabindex="0" aria-labelledby="driver-schedule-title">
           <div id="driver-schedule-table">
             <div class="dashboard-empty">กำลังโหลด...</div>
           </div>
@@ -4940,12 +4959,15 @@
     <button type="button" class="mobile-nav-item" data-page="booking" onclick="navigate(this.dataset.page)">
       <i class="bi bi-calendar-plus" aria-hidden="true"></i><span>จองรถ</span>
     </button>
-    <button type="button" class="mobile-nav-item" data-page="admin" onclick="navigate(this.dataset.page)">
+    <button type="button" class="mobile-nav-item" data-page="admin" data-admin-only onclick="navigate(this.dataset.page)">
       <i class="bi bi-shield-check" aria-hidden="true"></i><span>อนุมัติการจอง</span>
       <span class="nav-badge" id="mobile-pending-badge" style="display:none">0</span>
     </button>
     <button type="button" class="mobile-nav-item" data-page="my-bookings" onclick="navigate(this.dataset.page)">
       <i class="bi bi-list-check" aria-hidden="true"></i><span>ติดตามสถานะ</span>
+    </button>
+    <button type="button" class="mobile-nav-item" data-page="driver-schedule" data-admin-only onclick="navigate(this.dataset.page)">
+      <i class="bi bi-calendar-week" aria-hidden="true"></i><span>ตารางงานคนขับรถ</span>
     </button>
   </nav>
 
