@@ -2,7 +2,7 @@
 <html lang="th">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
   <meta http-equiv="Pragma" content="no-cache" />
   <meta http-equiv="Expires" content="0" />
@@ -1720,6 +1720,8 @@
       text-align: center;
     }
 
+    .calendar-day-short, .calendar-event-time { display: none; }
+
     .fc .fc-daygrid-day {
       min-height: 108px;
       background: #fff;
@@ -2414,8 +2416,12 @@
       }
 
       #page-calendar .card-body-custom {
-        padding: 10px;
+        padding: 8px 0 0;
       }
+
+      #page-calendar.page { padding-inline: env(safe-area-inset-left, 0px) env(safe-area-inset-right, 0px); }
+      #page-calendar .card { border-inline: 0; border-radius: 0; }
+      #calendar { max-width: 100%; }
 
       #calendar .fc {
         font-size: 13px;
@@ -2424,6 +2430,7 @@
       .fc .fc-toolbar {
         align-items: stretch;
         gap: 8px;
+        padding-inline: 8px;
       }
 
       .fc .fc-toolbar-chunk {
@@ -2442,9 +2449,15 @@
         padding: 7px 10px;
       }
 
-      .fc .fc-view-harness {
-        min-height: 520px;
-      }
+      #calendar .fc-view-harness { min-height: 0; }
+      #calendar .fc-col-header-cell { padding: 5px 0; }
+      #calendar .fc-col-header-cell-cushion { padding: 2px 0; font-size: 12px; text-decoration: none; }
+      #calendar .fc-daygrid-day,
+      #calendar .fc-daygrid-day-frame { min-height: 72px; }
+      #calendar .fc-daygrid-day-frame { padding: 1px; }
+      #calendar .fc-daygrid-event { padding: 2px !important; font-size: 10px !important; text-align: center; }
+      #calendar .calendar-day-full, #calendar .calendar-event-full { display: none; }
+      #calendar .calendar-day-short, #calendar .calendar-event-time { display: inline; }
 
       .fc .fc-list-table td,
       .fc .fc-list-table th {
@@ -2678,6 +2691,8 @@
        RESPONSIVE
     ============================================================ */
     @media (max-width: 768px) {
+      html, body { overflow-x: clip; }
+
       #sidebar { transform: translateX(calc(-1 * var(--sidebar-w))); }
       #sidebar.mobile-open { transform: translateX(0); }
       #sidebar-overlay { display: block; opacity: 0; pointer-events: none; transition: opacity 0.3s; }
@@ -2687,14 +2702,28 @@
         padding-bottom: calc(70px + env(safe-area-inset-bottom, 0px));
       }
 
-      #mobile-nav {
+      #topbar {
+        height: auto;
+        min-height: 56px;
+        padding: calc(6px + env(safe-area-inset-top, 0px)) max(8px, env(safe-area-inset-right, 0px)) 6px max(8px, env(safe-area-inset-left, 0px));
+        gap: 6px;
+      }
+
+      .topbar-title { min-width: 0; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .topbar-actions { gap: 4px; flex-shrink: 0; }
+      .topbar-btn, .topbar-user { width: clamp(32px, 9vw, 40px); height: 40px; flex-shrink: 0; }
+      .topbar-user { justify-content: center; padding: 0; }
+      .topbar-user-name, .topbar-user-role { display: none; }
+
+      body.app-active #mobile-nav {
         position: fixed;
         inset: auto 0 0;
+        width: 100%;
         z-index: 950;
         display: grid;
         grid-template-columns: repeat(3, minmax(0, 1fr));
         gap: 4px;
-        padding: 6px 8px calc(6px + env(safe-area-inset-bottom, 0px));
+        padding: 6px max(8px, env(safe-area-inset-right, 0px)) calc(6px + env(safe-area-inset-bottom, 0px)) max(8px, env(safe-area-inset-left, 0px));
         background: #fff;
         border-top: 1px solid #d6e4ff;
         box-shadow: 0 -4px 16px rgba(13,71,161,0.1);
@@ -4893,6 +4922,8 @@
     </div>
   </div>
 
+</div><!-- /main-wrapper -->
+
   <nav id="mobile-nav" aria-label="เมนูหลักบนมือถือ">
     <button type="button" class="mobile-nav-item" data-page="calendar" onclick="navigate(this.dataset.page)">
       <i class="bi bi-calendar3" aria-hidden="true"></i><span>ปฏิทิน</span>
@@ -4908,7 +4939,6 @@
       <i class="bi bi-list-check" aria-hidden="true"></i><span>ติดตามสถานะ</span>
     </button>
   </nav>
-</div><!-- /main-wrapper -->
 
 <dialog id="install-help" aria-labelledby="install-help-title">
   <h2 id="install-help-title">ติดตั้งแอปจองรถราชการ</h2>
@@ -7012,6 +7042,7 @@ function hideLoading()  { document.getElementById('loading').classList.remove('s
    USER
 ============================================================== */
 function showLoginScreen() {
+  document.body.classList.remove('app-active');
   document.body.classList.add('login-active');
   document.getElementById('login-screen').classList.remove('hidden');
   document.getElementById('sidebar').style.display = 'none';
@@ -7025,6 +7056,7 @@ function showLoginScreen() {
 
 function showAppScreen() {
   document.body.classList.remove('login-active');
+  document.body.classList.add('app-active');
   document.getElementById('login-screen').classList.add('hidden');
   document.getElementById('sidebar').style.display = '';
   document.getElementById('main-wrapper').style.display = '';
@@ -8789,10 +8821,15 @@ async function initCalendar() {
   if (APP.calendar) { APP.calendar.destroy(); APP.calendar = null; }
 
   const calendarIsMobile = window.matchMedia('(max-width: 768px)').matches;
+  const shortDayNames = ['อา.', 'จ.', 'อ.', 'พ.', 'พฤ.', 'ศ.', 'ส.'];
   APP.calendar = new FullCalendar.Calendar(document.getElementById('calendar'), {
     initialView: 'dayGridMonth',
     initialDate: new Date(),
     locale: 'th',
+    buttonText: { today: 'วันนี้', month: 'เดือน', week: 'สัปดาห์', list: 'รายการ' },
+    dayHeaderContent(info) {
+      return { html: `<span class="calendar-day-full">${escapeAttr(info.text)}</span><span class="calendar-day-short">${shortDayNames[info.date.getDay()]}</span>` };
+    },
     headerToolbar: {
       left: 'prev,next today',
       center: 'title',
@@ -8823,7 +8860,7 @@ async function initCalendar() {
         };
       }
 
-      return { html: `<span>${icon} ${escapeAttr(title)}</span>` };
+      return { html: `<span class="calendar-event-full">${icon} ${escapeAttr(title)}</span><span class="calendar-event-time" title="${escapeAttr(title)}">${escapeAttr(timeLabel || icon)}</span>` };
     },
     eventClick({ event }) {
       showBookingDetailModal(Object.assign({ ID: event.id }, event.extendedProps));
