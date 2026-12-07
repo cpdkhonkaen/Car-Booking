@@ -2692,6 +2692,7 @@
     ============================================================ */
     @media (max-width: 768px) {
       html, body { overflow-x: clip; }
+      html { -webkit-text-size-adjust: 100%; }
 
       #sidebar { transform: translateX(calc(-1 * var(--sidebar-w))); }
       #sidebar.mobile-open { transform: translateX(0); }
@@ -2717,8 +2718,11 @@
 
       body.app-active #mobile-nav {
         position: fixed;
-        inset: auto 0 0;
-        width: 100%;
+        top: var(--mobile-nav-edge, auto);
+        bottom: var(--mobile-nav-bottom, 0px);
+        left: var(--mobile-nav-left, 0px);
+        width: var(--mobile-nav-width, 100%);
+        transform: translateY(var(--mobile-nav-shift, 0%));
         z-index: 950;
         display: grid;
         grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -2732,7 +2736,10 @@
       .mobile-nav-item {
         position: relative;
         display: grid;
-        place-content: center;
+        grid-template-columns: minmax(0, 1fr);
+        align-content: center;
+        justify-items: center;
+        min-width: 0;
         gap: 3px;
         min-height: 50px;
         padding: 4px;
@@ -2743,6 +2750,8 @@
         font-size: 12px;
         font-weight: 700;
         text-align: center;
+        overflow-wrap: anywhere;
+        touch-action: manipulation;
       }
 
       .mobile-nav-item i { font-size: 18px; line-height: 1; }
@@ -5357,6 +5366,7 @@ async function openBookingTimePicker(inputId, buttonId, title) {
 
 document.addEventListener('DOMContentLoaded', async () => {
   applyDarkModePreference();
+  initMobileNavViewport();
   ensureAuthStorageVersion();
 
   // Set today's date as default
@@ -5370,6 +5380,33 @@ document.addEventListener('DOMContentLoaded', async () => {
   syncBookingDateRestrictions();
   if (await initializeAppData()) navigate('calendar');
 });
+
+function initMobileNavViewport() {
+  const viewport = window.visualViewport;
+  const nav = document.getElementById('mobile-nav');
+  if (!viewport || !nav) return;
+
+  // Fixed positioning uses the layout viewport. Follow the visible viewport on mobile.
+  let frame = 0;
+  function updatePosition() {
+    frame = 0;
+    nav.style.setProperty('--mobile-nav-left', `${viewport.offsetLeft}px`);
+    nav.style.setProperty('--mobile-nav-width', `${viewport.width}px`);
+    nav.style.setProperty('--mobile-nav-edge', `${viewport.offsetTop + viewport.height}px`);
+    nav.style.setProperty('--mobile-nav-bottom', 'auto');
+    nav.style.setProperty('--mobile-nav-shift', '-100%');
+  }
+
+  function queueUpdate() {
+    if (!frame) frame = requestAnimationFrame(updatePosition);
+  }
+
+  viewport.addEventListener('resize', queueUpdate);
+  viewport.addEventListener('scroll', queueUpdate);
+  window.addEventListener('resize', queueUpdate);
+  window.addEventListener('pageshow', queueUpdate);
+  updatePosition();
+}
 
 async function initializeAppData(force = false) {
   if (!force && APP.dataReady.initial) return true;
