@@ -462,6 +462,8 @@
 
     #main-wrapper.expanded { margin-left: 0; }
 
+    #mobile-nav { display: none; }
+
     /* ============================================================
        TOPBAR
     ============================================================ */
@@ -1982,8 +1984,7 @@
       }
 
       .mobile-page-toolbar,
-      .driver-schedule-toolbar,
-      .calendar-status-legend {
+      .driver-schedule-toolbar {
         width: 100% !important;
         margin-left: 0 !important;
         display: grid !important;
@@ -1993,8 +1994,7 @@
       }
 
       .mobile-page-toolbar > *,
-      .driver-schedule-toolbar > *,
-      .calendar-status-legend > * {
+      .driver-schedule-toolbar > * {
         width: 100% !important;
         min-width: 0;
       }
@@ -2006,10 +2006,11 @@
         width: 100%;
       }
 
-      .driver-schedule-toolbar > span,
-      .calendar-status-legend > span {
+      .driver-schedule-toolbar > span {
         grid-column: 1 / -1;
       }
+
+      .calendar-status-legend { display: none !important; }
 
       .mobile-page-toolbar .btn-admin-export,
       .driver-schedule-toolbar .btn-admin-export {
@@ -2567,9 +2568,6 @@
         padding: 9px 10px !important;
       }
 
-      .calendar-status-legend {
-        grid-template-columns: 1fr;
-      }
     }
 
     @media (max-width: 768px) {
@@ -2684,7 +2682,54 @@
       #sidebar.mobile-open { transform: translateX(0); }
       #sidebar-overlay { display: block; opacity: 0; pointer-events: none; transition: opacity 0.3s; }
       #sidebar-overlay.show { opacity: 1; pointer-events: all; }
-      #main-wrapper { margin-left: 0 !important; }
+      #main-wrapper {
+        margin-left: 0 !important;
+        padding-bottom: calc(70px + env(safe-area-inset-bottom, 0px));
+      }
+
+      #mobile-nav {
+        position: fixed;
+        inset: auto 0 0;
+        z-index: 950;
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 4px;
+        padding: 6px 8px calc(6px + env(safe-area-inset-bottom, 0px));
+        background: #fff;
+        border-top: 1px solid #d6e4ff;
+        box-shadow: 0 -4px 16px rgba(13,71,161,0.1);
+      }
+
+      .mobile-nav-item {
+        position: relative;
+        display: grid;
+        place-content: center;
+        gap: 3px;
+        min-height: 50px;
+        padding: 4px;
+        border: 0;
+        border-radius: 10px;
+        background: transparent;
+        color: var(--primary-dark);
+        font-size: 12px;
+        font-weight: 700;
+        text-align: center;
+      }
+
+      .mobile-nav-item i { font-size: 18px; line-height: 1; }
+      .mobile-nav-item .nav-badge { position: absolute; top: 3px; inset-inline-end: 6px; }
+      .mobile-nav-item[aria-current="page"] { background: var(--primary); color: #fff; }
+      .mobile-nav-item:focus-visible { outline: 2px solid var(--primary-light); outline-offset: -2px; }
+
+      body.dark-mode #mobile-nav { background: #111c2e; border-top-color: #24364f; }
+      body.dark-mode .mobile-nav-item { color: #e5edf8; }
+
+      #sidebar [data-mobile-shortcut="all"],
+      body:not(.mobile-nav-admin) #sidebar [data-mobile-shortcut="booking"],
+      body.mobile-nav-admin #sidebar [data-mobile-shortcut="admin"],
+      body:not(.mobile-nav-admin) #mobile-nav [data-page="admin"],
+      body.mobile-nav-admin #mobile-nav [data-page="booking"] { display: none; }
+
       #main-wrapper #btn-toggle {
         flex-direction: column;
         width: 54px;
@@ -2706,8 +2751,8 @@
        PRINT
     ============================================================ */
     @media print {
-      #sidebar, #topbar, .no-print { display: none !important; }
-      #main-wrapper { margin: 0 !important; }
+      #sidebar, #topbar, #mobile-nav, .no-print { display: none !important; }
+      #main-wrapper { margin: 0 !important; padding-bottom: 0; }
     }
 
     /* ============================================================
@@ -4120,17 +4165,17 @@
 
   <nav class="sidebar-nav">
     <div class="nav-section-label">เมนูหลัก</div>
-    <button class="nav-item" onclick="navigate('booking')">
+    <button class="nav-item" data-mobile-shortcut="booking" onclick="navigate('booking')">
       <i class="bi bi-calendar-plus nav-icon"></i>
       <span>จองรถ</span>
     </button>
 
-    <button class="nav-item" onclick="navigate('my-bookings')">
+    <button class="nav-item" data-mobile-shortcut="all" onclick="navigate('my-bookings')">
       <i class="bi bi-list-check nav-icon"></i>
       <span>ติดตามสถานะ</span>
     </button>
 
-    <button class="nav-item" onclick="navigate('calendar')">
+    <button class="nav-item" data-mobile-shortcut="all" onclick="navigate('calendar')">
       <i class="bi bi-calendar3 nav-icon"></i>
       <span>ปฏิทินการจอง</span>
     </button>
@@ -4147,7 +4192,7 @@
 
     <div class="nav-section-label" id="admin-section">ผู้ดูแลระบบ</div>
 
-    <button class="nav-item" id="nav-admin" onclick="navigate('admin')">
+    <button class="nav-item" id="nav-admin" data-mobile-shortcut="admin" onclick="navigate('admin')">
       <i class="bi bi-shield-check nav-icon"></i>
       <span>อนุมัติการจอง</span>
       <span class="nav-badge" id="pending-badge" style="display:none">0</span>
@@ -4848,6 +4893,21 @@
     </div>
   </div>
 
+  <nav id="mobile-nav" aria-label="เมนูหลักบนมือถือ">
+    <button type="button" class="mobile-nav-item" data-page="calendar" onclick="navigate(this.dataset.page)">
+      <i class="bi bi-calendar3" aria-hidden="true"></i><span>ปฏิทิน</span>
+    </button>
+    <button type="button" class="mobile-nav-item" data-page="booking" onclick="navigate(this.dataset.page)">
+      <i class="bi bi-calendar-plus" aria-hidden="true"></i><span>จองรถ</span>
+    </button>
+    <button type="button" class="mobile-nav-item" data-page="admin" onclick="navigate(this.dataset.page)">
+      <i class="bi bi-shield-check" aria-hidden="true"></i><span>อนุมัติการจอง</span>
+      <span class="nav-badge" id="mobile-pending-badge" style="display:none">0</span>
+    </button>
+    <button type="button" class="mobile-nav-item" data-page="my-bookings" onclick="navigate(this.dataset.page)">
+      <i class="bi bi-list-check" aria-hidden="true"></i><span>ติดตามสถานะ</span>
+    </button>
+  </nav>
 </div><!-- /main-wrapper -->
 
 <dialog id="install-help" aria-labelledby="install-help-title">
@@ -5278,7 +5338,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   const loggedIn = await loadCurrentUser();
   if (!loggedIn) return;
   syncBookingDateRestrictions();
-  await initializeAppData();
+  if (await initializeAppData()) navigate('calendar');
 });
 
 async function initializeAppData(force = false) {
@@ -5478,11 +5538,10 @@ function updateNotificationBadge(bookings = APP.allBookings) {
   const actionRequired = pending + editRequests;
   const total = actionRequired + unassigned;
 
-  const badge = document.getElementById('pending-badge');
-  if (badge) {
+  document.querySelectorAll('#pending-badge, #mobile-pending-badge').forEach(badge => {
     badge.textContent = actionRequired;
     badge.style.display = actionRequired > 0 ? '' : 'none';
-  }
+  });
 
   const dot = document.getElementById('notif-dot');
   if (dot) dot.style.display = total > 0 ? '' : 'none';
@@ -6063,6 +6122,10 @@ function navigate(page) {
   document.querySelectorAll('.nav-item').forEach(btn => {
     if (btn.getAttribute('onclick')?.includes(`'${page}'`)) btn.classList.add('active');
   });
+  document.querySelectorAll('#mobile-nav [data-page]').forEach(button => {
+    if (button.dataset.page === page) button.setAttribute('aria-current', 'page');
+    else button.removeAttribute('aria-current');
+  });
 
   APP.currentPage = page;
 
@@ -6086,7 +6149,7 @@ function navigate(page) {
   }
 
   // Mobile: close sidebar
-  if (window.innerWidth < 768) closeSidebar();
+  if (window.matchMedia('(max-width: 768px)').matches) closeSidebar();
 }
 
 function refreshCurrentPage() { navigate(APP.currentPage); }
@@ -7003,7 +7066,7 @@ async function handleLoginSubmit(event) {
     showAppScreen();
     const dataLoaded = await initializeAppData();
     if (!dataLoaded) return;
-    navigate(APP.currentPage || 'booking');
+    navigate('calendar');
   } catch (err) {
     errorBox.textContent = err.message || 'ไม่สามารถเข้าสู่ระบบได้';
   } finally {
@@ -7050,6 +7113,7 @@ async function loadCurrentUser() {
 
 function applyCurrentUser() {
   const u = APP.currentUser;
+  document.body.classList.toggle('mobile-nav-admin', u.role === 'Admin');
   const displayName = u.name || u.email || 'ผู้ใช้งาน';
   document.getElementById('user-name-display').textContent = displayName;
   document.getElementById('user-avatar').textContent = displayName[0].toUpperCase();
