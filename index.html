@@ -4310,7 +4310,7 @@
       <span class="show-menu-label">แสดงเมนู</span>
       <span class="hide-menu-label">ซ่อนเมนู</span>
     </button>
-    <div class="topbar-title" id="page-title">📋 จองรถ</div>
+    <div class="topbar-title" id="page-title">📅 ปฏิทินการจอง</div>
     <div class="topbar-actions">
       <div class="topbar-user" title="ผู้ใช้งานปัจจุบัน">
         <i class="bi bi-person-circle"></i>
@@ -4336,7 +4336,7 @@
   <!-- ===================================================
        PAGE: BOOKING FORM
   =================================================== -->
-  <div class="page active" id="page-booking">
+  <div class="page" id="page-booking">
     <div class="card" style="max-width: 860px; margin: 0 auto;">
       <div class="card-header-custom">
         <div class="header-icon blue-soft">📋</div>
@@ -4632,7 +4632,7 @@
   <!-- ===================================================
        PAGE: CALENDAR
   =================================================== -->
-  <div class="page" id="page-calendar">
+  <div class="page active" id="page-calendar">
     <div class="card">
       <div class="card-header-custom">
         <div class="header-icon blue-soft">📅</div>
@@ -5003,7 +5003,7 @@ const APP = {
   dataReady: { vehicles: false, drivers: false, bookings: false, initial: false },
   dataCacheGeneration: 0,
   calendar: null,
-  currentPage: 'booking',
+  currentPage: 'calendar',
   selectedBookingForAssign: null,  // Driver assign state
 };
 
@@ -5397,10 +5397,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   document.getElementById('f-end-date').value = today;
   initThaiBookingDatePickers();
 
-  const loggedIn = await loadCurrentUser();
-  if (!loggedIn) return;
-  syncBookingDateRestrictions();
-  if (await initializeAppData()) navigate('calendar');
+  if (await loadCurrentUser()) await openAppHome();
 });
 
 function initMobileNavViewport() {
@@ -5516,7 +5513,7 @@ function refreshVisibleDataView() {
       populateAdminDriverFilter();
       renderAdminBookings(filterAdminBookingsFromCache());
       break;
-    case 'calendar': if (APP.calendar) initCalendar(); break;
+    case 'calendar': if (APP.calendar) renderCalendar(APP.allBookings); break;
     case 'driver-schedule': renderDriverSchedule(); break;
     case 'vehicles': renderVehiclesTable(); break;
     case 'drivers': filterDriverCards(); break;
@@ -6198,7 +6195,7 @@ const PAGE_TITLES = {
   assign:      '🔗 มอบหมายคนขับ',
 };
 
-function navigate(page) {
+function activatePage(page) {
   // Hide all pages
   document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
   document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
@@ -6217,7 +6214,10 @@ function navigate(page) {
   });
 
   APP.currentPage = page;
+}
 
+function navigate(page) {
+  activatePage(page);
   // Load page data
   switch(page) {
     case 'booking':     filterVehicles(); break;
@@ -7121,6 +7121,18 @@ function showAppScreen() {
   document.getElementById('main-wrapper').style.display = '';
 }
 
+async function openAppHome() {
+  applyCurrentUser();
+  syncBookingDateRestrictions();
+  activatePage('calendar');
+  showAppScreen();
+
+  const authToken = APP.authToken;
+  if (await initializeAppData() && APP.authToken === authToken && APP.currentPage === 'calendar') {
+    renderCalendar(APP.allBookings);
+  }
+}
+
 async function handleLoginSubmit(event) {
   event.preventDefault();
   const passwordInput = document.getElementById('login-password');
@@ -7153,11 +7165,7 @@ async function handleLoginSubmit(event) {
     APP.authFailureHandled = false;
     sessionStorage.setItem('vehicleBookingUser', JSON.stringify(APP.currentUser));
     sessionStorage.setItem('vehicleBookingAuthToken', APP.authToken);
-    applyCurrentUser();
-    showAppScreen();
-    const dataLoaded = await initializeAppData();
-    if (!dataLoaded) return;
-    navigate('calendar');
+    await openAppHome();
   } catch (err) {
     errorBox.textContent = err.message || 'ไม่สามารถเข้าสู่ระบบได้';
   } finally {
@@ -7197,8 +7205,6 @@ async function loadCurrentUser() {
     return false;
   }
 
-  applyCurrentUser();
-  showAppScreen();
   return true;
 }
 
@@ -8838,7 +8844,10 @@ function openBookingFromCalendarDate(dateText) {
 }
 
 async function initCalendar() {
-  const bookings = await loadBookings(null, true);
+  renderCalendar(await loadBookings(null, true));
+}
+
+function renderCalendar(bookings) {
   const statusIcons = {
     'รออนุมัติ': '⏳',
     'อนุมัติแล้ว': '✅',
