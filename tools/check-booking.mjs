@@ -1,0 +1,89 @@
+import {createHmac} from 'node:crypto';
+import assert from 'node:assert/strict';
+import {DatabaseSync} from 'node:sqlite';
+import {readFileSync,mkdtempSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {Worker} from 'node:worker_threads';
+import {runInNewContext} from 'node:vm';
+import worker from '../cloudflare/staging-bridge/worker.js';
+
+const dir=mkdtempSync(join(tmpdir(),'booking-'));
+const file=join(dir,'test.db');
+const db=new DatabaseSync(file);
+db.exec(`CREATE TABLE bookings(source_row INTEGER PRIMARY KEY, ID, ทะเบียนรถ, วันที่เริ่ม, วันที่สิ้นสุด, เวลาออก, เวลากลับ, สถานะ, คนขับ, เหตุผลขอแก้ไขวันเวลา);
+CREATE TABLE drivers(source_row INTEGER PRIMARY KEY, ID);
+CREATE TABLE vehicles(source_row INTEGER PRIMARY KEY, ID);`);
+db.exec(readFileSync('cloudflare/booking.sql','utf8'));
+const insert=db.prepare('INSERT INTO bookings VALUES (?,?,?,?,?,?,?,?,?,?)');
+const pending='รออนุมัติ',approved='อนุมัติแล้ว';
+for(const id of [2,3]) insert.run(id,id,'A','2026-12-01','2026-12-02','20:00','10:00',pending,'D','');
+const gate=new Int32Array(new SharedArrayBuffer(4));
+const attempts=[2,3].map(id=>new Promise((resolve,reject)=>{
+  const w=new Worker(`
+    const {workerData:{file,gate,id},parentPort}=require('node:worker_threads');
+    const db=new (require('node:sqlite').DatabaseSync)(file);
+    db.exec('PRAGMA busy_timeout=3000');
+    const q=db.prepare("UPDATE bookings SET สถานะ='อนุมัติแล้ว' WHERE source_row=?");
+    if(Atomics.add(gate,0,1)===0)Atomics.wait(gate,0,1,3000);else Atomics.notify(gate,0);
+    try {q.run(id);parentPort.postMessage('ok')} catch(e){parentPort.postMessage(e.message)}
+    db.close();
+  `,{eval:true,workerData:{file,id,gate}});
+  w.once('message',resolve);w.once('error',reject);
+}));
+assert.deepEqual((await Promise.all(attempts)).sort(),['booking conflict','ok']);
+const serial=Date.parse('2026-12-02')/86400000+25569;
+for(const [plate,driver] of [['A','E'],['B','D']]){
+  assert.throws(()=>insert.run(4,4,plate,serial,serial,0.25,0.5,approved,driver,''),/conflict/);
+}
+insert.run(4,4,'A',serial,serial,10/24,0.5,approved,'D','');
+assert.throws(()=>db.exec("UPDATE bookings SET เวลาออก='09:59' WHERE source_row=4"),/conflict/);
+insert.run(5,5,'B','2027-02-01','2027-02-02','09:00','11:00',pending,'E','');
+const origin='https://cpdkhonkaen.github.io';
+let count=0;
+const env={GAS_URL:'https://script.google.com/macros/s/test/exec',STAGING_BRIDGE_KEY:crypto.randomUUID(),DB:{
+  prepare(sql){
+    count++;
+    const stmt=db.prepare(sql);
+    let args=[];
+    return {bind(...values){args=values;return this},all:()=>({results:stmt.all(...args)}),first:()=>stmt.get()};
+  }
+}};
+globalThis.fetch=async (url,options)=>{
+  const {data,sig}=JSON.parse(options.body);
+  assert.equal(createHmac('sha256',env.STAGING_BRIDGE_KEY).update('booking-v1:'+data).digest('base64'),sig);
+  const body=JSON.parse(data);
+  return Response.json(body.authToken==='valid'?{ok:true,d1:true,result:{success:true,user:{role:'User'}}}:{ok:false});
+};
+const send=(body,site=origin,method='POST',path='/api')=>worker.fetch(new Request('https://test.invalid'+path,{
+  method,headers:{Origin:site},body:method==='POST'?JSON.stringify(body):undefined
+}),env);
+assert.equal((await send({},origin,'OPTIONS')).headers.get('access-control-allow-origin'),origin);
+assert.equal((await send({},origin+'.example')).status,403);
+assert.equal((await send({},origin,'POST','/query')).status,401);
+assert.equal((await send({fn:'getBookings'})).status,401);
+assert.equal((await send({fn:'getBookings',authToken:'bad'})).status,403);
+assert.equal((await send({fn:'scheduledExpiry',authToken:'valid'})).status,400);
+assert.equal((await send({fn:'getInitialData',range:{from:'2026-01-01',to:'2027-01-01'}})).status,400);
+assert.equal(count,0);
+const range={from:'2026-12-02',to:'2026-12-03'};
+const response=await send({fn:'getSessionUser',range,authToken:'valid'});
+const {result:{initial}}=await response.json();
+assert.equal(initial.bookings.length,3);
+assert.equal(initial.bookings[0].เวลาออก,'10:00');
+assert.equal(initial.badge.actions,2);
+assert.equal(initial.bookings[0].source_row,undefined);
+assert.equal(count,4);
+db.close();
+rmSync(file);rmSync(dir,{recursive:true});
+const html=readFileSync('index.html','utf8');
+for(const m of html.matchAll(/<script(?: [^>]*)?>([\s\S]*?)<\/script>/g))new Function(m[1]);
+let calls=0;
+const context={APP:{authToken:'valid',dataCacheGeneration:0},BOOKING_API:'https://test.invalid',AbortSignal,
+  pendingReads:new Map(),DATA_MUTATION_FUNCTIONS:new Set(),handleAuthSessionFailure(){},
+  fetch:async (url,opts)=>{calls++;assert.equal(opts.method,'POST');assert.equal(url,context.BOOKING_API);return Response.json({ok:true,result:[]})}};
+runInNewContext(html.slice(html.indexOf('function gasCall('),html.indexOf('/* ===',html.indexOf('function gasCall('))),context);
+await Promise.all(Array.from({length:10},()=>context.gasCall('getBookings')));
+assert.equal(calls,1);
+assert.equal(context.pendingReads.size,0);
+console.log('Concurrency, date boundaries, D1 reads, auth, CORS, inline scripts and 10:1 dedup passed.');

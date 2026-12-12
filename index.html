@@ -13,6 +13,7 @@
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
   <script src="./install.js" defer></script>
+  <script src="./admin-settings.js" defer></script>
 
   <!-- Google Fonts -->
   <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@300;400;500;600;700&family=IBM+Plex+Sans+Thai:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
@@ -194,7 +195,7 @@
       font-weight: 700;
     }
 
-    [data-install-app][hidden] { display: none !important; }
+    [data-install-app][hidden], #nav-system-settings[hidden] { display: none !important; }
 
     #install-help {
       position: fixed;
@@ -4254,6 +4255,10 @@
       <span>อนุมัติการจอง</span>
       <span class="nav-badge" id="pending-badge" style="display:none">0</span>
     </button>
+    <button type="button" class="nav-item" id="nav-system-settings" onclick="navigate('system-settings')" hidden>
+      <i class="bi bi-gear nav-icon" aria-hidden="true"></i>
+      <span>จัดการระบบ</span>
+    </button>
 
     <button class="nav-item" id="nav-vehicles" onclick="navigate('vehicles')">
       <i class="bi bi-truck nav-icon"></i>
@@ -4570,6 +4575,42 @@
   <!-- ===================================================
        PAGE: ADMIN PANEL
   =================================================== -->
+  <section class="page" id="page-system-settings">
+    <div class="card" style="max-width:720px">
+      <div class="card-header-custom"><h5>การแจ้งเตือนและการเชื่อมต่อ</h5></div>
+      <div class="card-body-custom">
+        <p id="system-settings-status" role="status"></p>
+        <p id="system-integrations" hidden></p>
+        <form id="system-settings-form" hidden>
+          <fieldset class="mb-3">
+            <legend class="fs-6">การแจ้งเตือนทาง LINE</legend>
+            <div class="form-check mb-2">
+              <input class="form-check-input" type="checkbox" id="line-new-booking" name="newBooking">
+              <label class="form-check-label" for="line-new-booking">รายการจองใหม่</label>
+            </div>
+            <div class="form-check mb-2">
+              <input class="form-check-input" type="checkbox" id="line-cancel" name="cancelRequest">
+              <label class="form-check-label" for="line-cancel">คำขอยกเลิกการจอง</label>
+            </div>
+            <div class="form-check mb-2">
+              <input class="form-check-input" type="checkbox" id="line-edit" name="editTimeRequest">
+              <label class="form-check-label" for="line-edit">คำขอแก้วันหรือเวลาจอง</label>
+            </div>
+            <div class="form-check mb-2">
+              <input class="form-check-input" type="checkbox" id="line-expiry" name="expiry">
+              <label class="form-check-label" for="line-expiry">เอกสารรถและใบขับขี่ใกล้หมดอายุ</label>
+            </div>
+            <div class="form-check">
+              <input class="form-check-input" type="checkbox" id="line-leave" name="driverLeave">
+              <label class="form-check-label" for="line-leave">วันลาคนขับกระทบรายการจอง</label>
+            </div>
+          </fieldset>
+          <button type="submit" class="btn btn-primary">บันทึกการตั้งค่า</button>
+        </form>
+      </div>
+    </div>
+  </section>
+
   <div class="page" id="page-admin">
     <div class="card">
       <div class="card-header-custom">
@@ -5010,8 +5051,8 @@ const APP = {
 const CLIENT_API_VERSION = '2026-07-12-auth-v2';
 const AUTH_STORAGE_VERSION = '2';
 const AUTH_STORAGE_VERSION_KEY = 'vehicleBookingAuthStorageVersion';
-const INITIAL_DATA_SESSION_CACHE_KEY = 'vehicleBookingInitialDataV2';
-const INITIAL_DATA_SESSION_CACHE_TTL_MS = 5 * 60 * 1000;
+const pendingReads = new Map();
+const calendarCache = new Map();
 
 const DATA_MUTATION_FUNCTIONS = new Set([
   'saveVehicle', 'updateVehicle', 'deleteVehicle',
@@ -5026,9 +5067,7 @@ const DATA_MUTATION_FUNCTIONS = new Set([
 const DARK_MODE_KEY = 'vehicleBookingDarkMode';
 const HIDDEN_DRIVERS_KEY = 'vehicleBookingHiddenDriverIds';
 
-// ใส่ URL จาก Apps Script Deploy > Web app > /exec เมื่อต้องการรัน index บน GitHub/Vercel
-// ตัวอย่าง: https://script.google.com/macros/s/AKfycbxxxxxxxxxxxxxxxx/exec
-const GAS_WEB_APP_URL = 'https://script.google.com/macros/s/AKfycbx0k4g0xSYdvPr8pfIpNv3NybzC6HrRsiFUJ_wzmk03UO-u2z_uECne0v9UrJPoJpE-zQ/exec';
+const BOOKING_API = 'https://car-booking-production-bridge.cpd-khonkaen-car-booking.workers.dev/api';
 
 /* ==============================================================
    INIT
@@ -5427,111 +5466,37 @@ function initMobileNavViewport() {
   updatePosition();
 }
 
-async function initializeAppData(force = false) {
-  if (!force && APP.dataReady.initial) return true;
-
-  const cachedData = !force ? readInitialDataSessionCache() : null;
-  if (cachedData) {
-    applyInitialData(cachedData);
-    filterVehicles();
-    updateNotificationBadge(APP.allBookings);
-    refreshInitialDataInBackground();
-    return true;
-  }
-
-  try {
-    const data = await gasCall('getInitialData');
-    applyInitialData(data || {});
-    writeInitialDataSessionCache(data || {});
-    filterVehicles();
-    updateNotificationBadge(APP.allBookings);
-    return true;
-  } catch (err) {
-    console.error('Initial data load failed:', err);
-    if (isAuthSessionError(err)) return false;
-    showDataLoadError(err);
-    return false;
-  }
+function monthWindow() {
+  const now = new Date();
+  const start = new Date(now.getFullYear(),now.getMonth(),1);
+  start.setDate(1-start.getDay());
+  const end = new Date(start);
+  end.setDate(start.getDate()+42);
+  return {from:normalizeDateForCalendar(start),to:normalizeDateForCalendar(end)};
 }
 
-function readInitialDataSessionCache() {
-  try {
-    const raw = sessionStorage.getItem(INITIAL_DATA_SESSION_CACHE_KEY);
-    if (!raw) return null;
-    const cached = JSON.parse(raw);
-    if (!cached || !cached.savedAt || Date.now() - Number(cached.savedAt) > INITIAL_DATA_SESSION_CACHE_TTL_MS) {
-      sessionStorage.removeItem(INITIAL_DATA_SESSION_CACHE_KEY);
-      return null;
-    }
-    const data = cached.data || {};
-    if (!Array.isArray(data.vehicles) || !Array.isArray(data.drivers) || !Array.isArray(data.bookings)) return null;
-    return data;
-  } catch (err) {
-    sessionStorage.removeItem(INITIAL_DATA_SESSION_CACHE_KEY);
-    return null;
-  }
+function cacheCalendar(data) {
+  const key = data.range.from + data.range.to;
+  calendarCache.set(key,{data,until:Date.now()+30000});
+  if (calendarCache.size > 4) calendarCache.delete(calendarCache.keys().next().value);
+  displayBadge(data.badge.actions,data.badge.unassigned);
 }
 
-function writeInitialDataSessionCache(data) {
-  try {
-    if (!data || !Array.isArray(data.vehicles) || !Array.isArray(data.drivers) || !Array.isArray(data.bookings)) return;
-    sessionStorage.setItem(INITIAL_DATA_SESSION_CACHE_KEY, JSON.stringify({ savedAt: Date.now(), data: data }));
-  } catch (err) {
-    console.warn('Initial data session cache skipped:', err);
-  }
-}
-
-function clearInitialDataSessionCache() {
-  try {
-    sessionStorage.removeItem(INITIAL_DATA_SESSION_CACHE_KEY);
-  } catch (err) {
-    // Storage may be unavailable; the in-memory cache still works.
-  }
-}
-
-function refreshInitialDataInBackground() {
-  const generation = APP.dataCacheGeneration;
-  gasCall('getInitialData')
-    .then(data => {
-      if (generation !== APP.dataCacheGeneration) return;
-      applyInitialData(data || {});
-      writeInitialDataSessionCache(data || {});
-      refreshVisibleDataView();
-    })
-    .catch(err => {
-      if (!isAuthSessionError(err)) console.warn('Background data refresh failed:', err);
-    });
-}
-
-function refreshVisibleDataView() {
-  filterVehicles();
-  updateNotificationBadge(APP.allBookings);
-  switch (APP.currentPage) {
-    case 'dashboard': renderDashboard(); break;
-    case 'my-bookings': filterMyBookings(); break;
-    case 'admin':
-      populateAdminDriverFilter();
-      renderAdminBookings(filterAdminBookingsFromCache());
-      break;
-    case 'calendar': if (APP.calendar) renderCalendar(APP.allBookings); break;
-    case 'driver-schedule': renderDriverSchedule(); break;
-    case 'vehicles': renderVehiclesTable(); break;
-    case 'drivers': filterDriverCards(); break;
-    case 'assign': loadAssignPage(); break;
-  }
-}
-
-function applyInitialData(data) {
-  APP.vehicles = Array.isArray(data.vehicles) ? data.vehicles : [];
-  APP.drivers = Array.isArray(data.drivers) ? data.drivers : [];
-  APP.allBookings = Array.isArray(data.bookings) ? data.bookings : [];
-  APP.dataReady = { vehicles: true, drivers: true, bookings: true, initial: true };
+function acceptSessionData(data) {
+  resetClientDataCache();
+  APP.vehicles = data.vehicles;
+  APP.drivers = data.drivers;
+  APP.dataReady.vehicles = APP.dataReady.drivers = true;
+  cacheCalendar(data);
 }
 
 function resetClientDataCache() {
   APP.dataCacheGeneration += 1;
   APP.dataReady = { vehicles: false, drivers: false, bookings: false, initial: false };
-  clearInitialDataSessionCache();
+  pendingReads.clear();
+  calendarCache.clear();
+  APP.monthRows = [];
+  sessionStorage.removeItem('vehicleBookingInitialDataV2');
 }
 
 function dataLoadErrorHtml(err) {
@@ -5600,6 +5565,19 @@ function filterBookingsLocally(bookings, filters) {
   });
 }
 
+async function loadMonthRows(month) {
+  if (!month) return loadBookings();
+  const [year,number] = month.split('-').map(Number);
+  const range = {from:month+'-01',to:normalizeDateForCalendar(new Date(year,number,1))};
+  for (const {data,until} of calendarCache.values()) {
+    if (until > Date.now() && data.range.from <= range.from && data.range.to >= range.to)
+      return data.bookings;
+  }
+  const data = await gasCall('getInitialData',range);
+  cacheCalendar(data);
+  return data.bookings;
+}
+
 async function loadBookings(filters, force = false) {
   if (!force && APP.dataReady.bookings) {
     return filterBookingsLocally(APP.allBookings, filters);
@@ -5622,6 +5600,10 @@ function updateNotificationBadge(bookings = APP.allBookings) {
   ).length;
   const unassigned = bookings.filter(b => b['สถานะ'] === 'อนุมัติแล้ว' && !b['คนขับ']).length;
   const actionRequired = pending + editRequests;
+  displayBadge(actionRequired,unassigned);
+}
+
+function displayBadge(actionRequired,unassigned) {
   const total = actionRequired + unassigned;
 
   document.querySelectorAll('#pending-badge, #mobile-pending-badge').forEach(badge => {
@@ -5703,13 +5685,8 @@ async function showNotifications() {
 }
 
 /* ==============================================================
-   GAS CALLER (wrapper for google.script.run)
+   WORKER API
 ============================================================== */
-function normalizeGasError(err) {
-  if (err instanceof Error) return err;
-  return new Error(err?.message || String(err || 'Google Apps Script error'));
-}
-
 function isAuthSessionError(err) {
   const message = String(err?.message || err || '');
   return /เซสชัน|รหัสเซสชัน|ยืนยันตัวตน|เข้าสู่ระบบใหม่|หน้าเว็บอาจเป็นเวอร์ชันเก่า/.test(message);
@@ -5720,6 +5697,9 @@ function clearStoredAuthSession() {
   sessionStorage.removeItem('vehicleBookingAuthToken');
   APP.currentUser = null;
   APP.authToken = '';
+  APP.calendar?.destroy();
+  APP.calendar = null;
+  APP.vehicles = []; APP.drivers = []; APP.allBookings = [];
   resetClientDataCache();
 }
 
@@ -5749,435 +5729,33 @@ function handleAuthSessionFailure(err) {
   return true;
 }
 
-function gasCall(fnName, ...args) {
-  return new Promise((resolve, reject) => {
-    if (typeof google === 'undefined') {
-      const apiUrl = String(GAS_WEB_APP_URL || '').trim();
-      if (!apiUrl) {
-        // DEMO MODE (local testing)
-        resolve(getMockData(fnName, ...args));
-        return;
-      }
-      gasJsonpCall(apiUrl, fnName, args, APP.authToken)
-        .then(result => {
-          if (DATA_MUTATION_FUNCTIONS.has(fnName) && (!result || result.success !== false)) {
-            resetClientDataCache();
-          }
-          resolve(result);
-        })
-        .catch(err => {
-          const normalized = normalizeGasError(err);
-          handleAuthSessionFailure(normalized);
-          reject(normalized);
-        });
-      return;
-    }
-    let runner = google.script.run
-      .withSuccessHandler(result => {
-        if (DATA_MUTATION_FUNCTIONS.has(fnName) && (!result || result.success !== false)) {
-          resetClientDataCache();
-        }
-        resolve(result);
-      })
-      .withFailureHandler(err => {
-        const normalized = normalizeGasError(err);
-        handleAuthSessionFailure(normalized);
-        reject(normalized);
-      });
-    runner.callServer(fnName, args, APP.authToken);
+function gasCall(fn, ...args) {
+  const read = ['getVehicles','getDrivers','getBookings','getInitialData'].includes(fn);
+  const generation = APP.dataCacheGeneration;
+  const authToken = APP.authToken;
+  const key = read ? JSON.stringify([generation,fn,args]) : null;
+  if (read && pendingReads.has(key)) return pendingReads.get(key);
+  const range = fn === 'getInitialData' ? args.shift() :
+    ['loginWithPassword','getSessionUser'].includes(fn) ? monthWindow() : undefined;
+  const task = fetch(BOOKING_API,{
+    method:'POST', credentials:'omit', redirect:'error', cache:'no-store',
+    headers:{'Content-Type':'text/plain;charset=UTF-8'},
+    body:JSON.stringify({fn,args,authToken,range}),signal:AbortSignal.timeout(60000)
+  }).then(async response=>{
+    const payload = await response.json();
+    if (authToken !== APP.authToken || (read && generation !== APP.dataCacheGeneration))
+      throw Error('ข้อมูลเปลี่ยนแปลง กรุณาโหลดใหม่');
+    if (!response.ok || !payload.ok) throw Error(payload.error || 'ติดต่อระบบจองรถไม่ได้');
+    if (DATA_MUTATION_FUNCTIONS.has(fn) && payload.result?.success !== false) resetClientDataCache();
+    return payload.result;
+  }).catch(err=>{
+    if (authToken === APP.authToken) handleAuthSessionFailure(err);
+    throw err;
+  }).finally(()=>{
+    if (pendingReads.get(key) === task) pendingReads.delete(key);
   });
-}
-
-function gasJsonpCall(apiUrl, fnName, args, authToken) {
-  return new Promise((resolve, reject) => {
-    const callbackName = '__gasJsonpCallback_' + Date.now() + '_' + Math.random().toString(36).slice(2);
-    const script = document.createElement('script');
-    const separator = apiUrl.indexOf('?') === -1 ? '?' : '&';
-    const timeoutId = setTimeout(() => {
-      cleanup();
-      reject(new Error('เชื่อมต่อ Google Apps Script ไม่สำเร็จ'));
-    }, 60000);
-
-    function cleanup() {
-      clearTimeout(timeoutId);
-      delete window[callbackName];
-      if (script.parentNode) script.parentNode.removeChild(script);
-    }
-
-    window[callbackName] = payload => {
-      cleanup();
-      if (!payload || payload.ok === false) {
-        reject(new Error(payload?.error || 'Google Apps Script API error'));
-        return;
-      }
-      resolve(payload.result);
-    };
-
-    script.onerror = () => {
-      cleanup();
-      reject(new Error('โหลด Google Apps Script API ไม่สำเร็จ'));
-    };
-
-    script.src = apiUrl + separator +
-      'api=1' +
-      '&fn=' + encodeURIComponent(fnName) +
-      '&args=' + encodeURIComponent(JSON.stringify(args || [])) +
-      '&authToken=' + encodeURIComponent(authToken || '') +
-      '&callback=' + encodeURIComponent(callbackName) +
-      '&_=' + Date.now();
-    document.head.appendChild(script);
-  });
-}
-
-/* ==============================================================
-   MOCK DATA (for local development / demo)
-============================================================== */
-function getMockData(fn, ...args) {
-  const mockVehicles = [
-    { ID:'V001', ประเภทรถ:'รถตู้',  ทะเบียนรถ:'กข 1234', จำนวนที่นั่ง:12, สถานะรถ:'พร้อมใช้งาน', รูปรถ:'', วันหมดอายุป้ายภาษี:'2026-07-01' },
-    { ID:'V002', ประเภทรถ:'รถบัส',  ทะเบียนรถ:'กค 5678', จำนวนที่นั่ง:45, สถานะรถ:'พร้อมใช้งาน', รูปรถ:'', วันหมดอายุป้ายภาษี:'2026-06-15' },
-    { ID:'V003', ประเภทรถ:'รถยนต์', ทะเบียนรถ:'งจ 9999', จำนวนที่นั่ง:5,  สถานะรถ:'พร้อมใช้งาน', รูปรถ:'', วันหมดอายุป้ายภาษี:'2026-05-31' },
-    { ID:'V004', ประเภทรถ:'รถตู้',  ทะเบียนรถ:'ขก 4321', จำนวนที่นั่ง:12, สถานะรถ:'ซ่อมบำรุง', รูปรถ:'', วันหมดอายุป้ายภาษี:'' },
-  ];
-  const mockDrivers = [
-    { ID:'D001', ชื่อ:'นายสมชาย รถดี',    เบอร์โทร:'081-111-2222', เลขใบขับขี่:'ข1234567', ประเภทใบขับขี่:'ท.2', วันหมดอายุใบขับขี่:'2027-05-01', สถานะ:'ว่างงาน',        หมายเหตุ:'', รถที่ดูแล:'กข 1234, กค 5678', รูปคนขับ:'', วันลา:'' },
-    { ID:'D002', ชื่อ:'นายวิชัย ขับเก่ง',  เบอร์โทร:'082-222-3333', เลขใบขับขี่:'ข2345678', ประเภทใบขับขี่:'ท.2', วันหมดอายุใบขับขี่:'2026-11-15', สถานะ:'ว่างงาน',    หมายเหตุ:'บก.BK001', รถที่ดูแล:'กข 1234', รูปคนขับ:'', วันลา:'' },
-    { ID:'D003', ชื่อ:'นายประสิทธิ์ ใจดี', เบอร์โทร:'083-333-4444', เลขใบขับขี่:'ข3456789', ประเภทใบขับขี่:'ท.1', วันหมดอายุใบขับขี่:'2028-03-20', สถานะ:'ว่างงาน',        หมายเหตุ:'', รถที่ดูแล:'งจ 9999', รูปคนขับ:'', วันลา:'' },
-    { ID:'D004', ชื่อ:'นายอนันต์ มือดี',   เบอร์โทร:'084-444-5555', เลขใบขับขี่:'ข4567890', ประเภทใบขับขี่:'ท.2', วันหมดอายุใบขับขี่:'2027-08-30', สถานะ:'ลา',            หมายเหตุ:'ลาป่วย', รถที่ดูแล:'ขก 4321', รูปคนขับ:'', วันลา:'2026-06-10..2026-06-12' },
-    { ID:'D005', ชื่อ:'นายสุรชัย เส้นทางดี', เบอร์โทร:'085-555-6666', เลขใบขับขี่:'ข5678901', ประเภทใบขับขี่:'ท.2', วันหมดอายุใบขับขี่:'2026-09-10', สถานะ:'ว่างงาน',   หมายเหตุ:'', รถที่ดูแล:'กค 5678', รูปคนขับ:'', วันลา:'' },
-  ];
-  const mockBookings = [
-    { ID:'BK001', วันที่จอง:'2026-06-01', ชื่อผู้จอง:'ครูสมใจ ใจดี',     เบอร์โทร:'081-234-5678', ประเภทรถ:'รถตู้',  ทะเบียนรถ:'กข 1234', วันที่เริ่ม:'2026-06-10', วันที่สิ้นสุด:'2026-06-10', เวลาออก:'08:00', เวลากลับ:'17:00', สถานที่:'กรุงเทพมหานคร', วัตถุประสงค์:'ไปราชการ',        จำนวนผู้โดยสาร:10, สถานะ:'อนุมัติแล้ว', ตำแหน่ง:'ครู', กลุ่มงาน:'กลุ่มงานบริหารทั่วไป', คนขับ:'D002', ชื่อคนขับ:'นายวิชัย ขับเก่ง' },
-    { ID:'BK002', วันที่จอง:'2026-06-02', ชื่อผู้จอง:'ครูวิชัย เก่งมาก',   เบอร์โทร:'082-345-6789', ประเภทรถ:'รถบัส',  ทะเบียนรถ:'กค 5678', วันที่เริ่ม:'2026-06-15', วันที่สิ้นสุด:'2026-06-16', เวลาออก:'06:00', เวลากลับ:'20:00', สถานที่:'เชียงใหม่',        วัตถุประสงค์:'ทัศนศึกษา',        จำนวนผู้โดยสาร:40, สถานะ:'รออนุมัติ', ตำแหน่ง:'ครู', กลุ่มงาน:'กลุ่มงานบริหารวิชาการ',  คนขับ:'',    ชื่อคนขับ:'' },
-    { ID:'BK003', วันที่จอง:'2026-06-03', ชื่อผู้จอง:'ครูมาลี รักเรียน',   เบอร์โทร:'083-456-7890', ประเภทรถ:'รถยนต์', ทะเบียนรถ:'งจ 9999', วันที่เริ่ม:'2026-06-12', วันที่สิ้นสุด:'2026-06-12', เวลาออก:'09:00', เวลากลับ:'16:00', สถานที่:'นนทบุรี',          วัตถุประสงค์:'ประชุมผู้บริหาร', จำนวนผู้โดยสาร:3,  สถานะ:'ไม่อนุมัติ', ตำแหน่ง:'รองผู้อำนวยการ', กลุ่มงาน:'กลุ่มงานบริหารทั่วไป', คนขับ:'',    ชื่อคนขับ:'' },
-    { ID:'BK004', วันที่จอง:'2026-06-04', ชื่อผู้จอง:'ครูประสงค์ ดีงาม', เบอร์โทร:'084-567-8901', ประเภทรถ:'รถตู้',  ทะเบียนรถ:'กข 1234', วันที่เริ่ม:'2026-06-20', วันที่สิ้นสุด:'2026-06-20', เวลาออก:'07:00', เวลากลับ:'18:00', สถานที่:'ปทุมธานี',          วัตถุประสงค์:'กิจกรรมสหกรณ์',   จำนวนผู้โดยสาร:8,  สถานะ:'อนุมัติแล้ว', ตำแหน่ง:'เจ้าหน้าที่', กลุ่มงาน:'กลุ่มงานกิจการนักเรียน', คนขับ:'',    ชื่อคนขับ:'' },
-  ];
-  const mockUsers = [
-    { Email:'', Password:'admin-demo', Role:'Admin', ชื่อ:'ผู้ดูแลระบบ' },
-    { Email:'', Password:'user-demo', Role:'User', ชื่อ:'ผู้ใช้งาน' },
-  ];
-  if (!APP.mockDb) APP.mockDb = { vehicles: mockVehicles, drivers: mockDrivers, bookings: mockBookings, users: mockUsers };
-  const db = APP.mockDb;
-  const nextSequentialId = (rows, prefix) => {
-    const pattern = new RegExp('^' + prefix + '(\\d+)$');
-    const maxNo = rows.reduce((max, row) => {
-      const match = String(row.ID || '').match(pattern);
-      return match ? Math.max(max, Number(match[1])) : max;
-    }, 0);
-    return prefix + String(maxNo + 1).padStart(3, '0');
-  };
-  const filterMockBookings = filters => {
-    const cleanFilters = filters || {};
-    const status = String(cleanFilters.status || '').trim();
-    const q = String(cleanFilters.search || '').toLowerCase().trim();
-    const month = String(cleanFilters.month || '').trim();
-    const driverId = String(cleanFilters.driverId || '').trim();
-
-    return db.bookings.filter(b => {
-      const statusOk = !status || b['สถานะ'] === status;
-      const monthOk = !month || String(b['วันที่เริ่ม'] || '').substring(0, 7) === month;
-      const driverOk = !driverId || String(b['คนขับ'] || '') === driverId;
-      const searchText = Object.values(b).join(' ').toLowerCase();
-      return statusOk && monthOk && driverOk && (!q || searchText.includes(q));
-    });
-  };
-
-  switch(fn) {
-    case 'loginWithPassword': {
-      const cleanPassword = String(args[0] || '').trim();
-      const user = db.users.find(u => String(u.Password || u['รหัสผ่าน'] || '').trim() === cleanPassword);
-      if (user) {
-        return {
-          success:true,
-          user:{
-            email:user.Email || '',
-            role:String(user.Role || 'User').toLowerCase() === 'admin' ? 'Admin' : 'User',
-            name:user['ชื่อ'] || user.Name || user.Email || 'ผู้ใช้งาน'
-          },
-          authToken:'demo-session',
-          apiVersion:CLIENT_API_VERSION
-        };
-      }
-      return { success:false, message:'รหัสผ่านไม่ถูกต้อง' };
-    }
-    case 'getSessionUser':  return { success:true, user:APP.currentUser || { email:'', role:'User', name:'ผู้ใช้งาน' }, apiVersion:CLIENT_API_VERSION };
-    case 'logoutSession':   return { success:true };
-    case 'getCurrentUser':  return { email:'', role:'User', name:'ผู้ใช้งาน' };
-    case 'getInitialData':  return { vehicles: db.vehicles, drivers: db.drivers, bookings: filterMockBookings() };
-    case 'getVehicles':     return db.vehicles;
-    case 'getDrivers':      return db.drivers;
-    case 'getBookings':     return filterMockBookings(args[0]);
-    case 'checkAvailability':     return { available: true };
-    case 'checkDriverAvailability': return { available: true };
-    case 'exportToExcel':
-    case 'exportReportPdf': {
-      const rows = filterMockBookings(args[0]);
-      const headers = ['รหัส','ผู้จอง','กลุ่มงาน','ประเภทรถ','ทะเบียนรถ','วันที่เริ่ม','วันที่สิ้นสุด','เวลาออก','เวลากลับ','สถานที่','คนขับ','สถานะ'];
-      const csv = [
-        headers.join(','),
-        ...rows.map(b => [
-          b.ID, b['ชื่อผู้จอง'], b['กลุ่มงาน'], b['ประเภทรถ'], b['ทะเบียนรถ'],
-          b['วันที่เริ่ม'], b['วันที่สิ้นสุด'], b['เวลาออก'], b['เวลากลับ'],
-          b['สถานที่'], b['ชื่อคนขับ'], b['สถานะ']
-        ].map(value => `"${String(value || '').replace(/"/g, '""')}"`).join(','))
-      ].join('\n');
-      return {
-        success: true,
-        count: rows.length,
-        fileName: fn === 'exportReportPdf' ? 'vehicle-booking-report-demo.html' : 'vehicle-booking-report-demo.csv',
-        mimeType: fn === 'exportReportPdf' ? 'text/html;charset=utf-8' : 'text/csv;charset=utf-8',
-        content: fn === 'exportReportPdf'
-          ? `<html><body><h1>รายงานการจองรถ</h1><pre>${csv}</pre></body></html>`
-          : '\ufeff' + csv
-      };
-    }
-    case 'saveBooking': {
-      const id = nextSequentialId(db.bookings, 'BK');
-      const data = args[0] || {};
-      const today = getTodayIsoDate();
-      const isAdminBooking = String(data.userRole || data.role || '').toLowerCase() === 'admin';
-      if (!isAdminBooking && ((data.startDate || '') < today || (data.endDate || data.startDate || '') < today)) {
-        return { success: false, message: 'ไม่สามารถจองวันที่ย้อนหลังได้ กรุณาเลือกวันที่ตั้งแต่วันนี้เป็นต้นไป' };
-      }
-      db.bookings.push({
-        ID: id,
-        วันที่จอง: new Date().toISOString().slice(0, 10),
-        ชื่อผู้จอง: data.bookerName || '',
-        เบอร์โทร: data.bookerPhone || '',
-        ประเภทรถ: data.vehicleType || '',
-        ทะเบียนรถ: '',
-        วันที่เริ่ม: data.startDate || '',
-        วันที่สิ้นสุด: data.endDate || '',
-        เวลาออก: data.startTime || '',
-        เวลากลับ: data.endTime || '',
-        สถานที่: data.destination || '',
-        วัตถุประสงค์: data.purpose || '',
-        จำนวนผู้โดยสาร: data.passengerCount || '',
-        หมายเหตุ: data.note || '',
-        สถานะ: 'รออนุมัติ',
-        ตำแหน่ง: data.bookerPosition || '',
-        กลุ่มงาน: data.bookerDept || '',
-        คนขับ: '',
-        ชื่อคนขับ: '',
-        วันที่เริ่มใหม่: '',
-        วันที่สิ้นสุดใหม่: '',
-        เวลาออกใหม่: '',
-        เวลากลับใหม่: '',
-        เหตุผลขอแก้ไขวันเวลา: '',
-        วันที่ขอแก้ไขวันเวลา: ''
-      });
-      return { success: true, message: 'บันทึกการจองสำเร็จ รหัส: ' + id, bookingId: id };
-    }
-    case 'approveBooking': {
-      const [bookingId, approvalData] = args;
-      const booking = db.bookings.find(x => String(x.ID) === String(bookingId));
-      if (!booking) return { success:false, message:'ไม่พบรายการจอง' };
-      const driver = db.drivers.find(x => String(x.ID) === String(approvalData?.driverId || ''));
-      if (driver && isDriverOnLeave(driver, booking['วันที่เริ่ม'], booking['วันที่สิ้นสุด'])) {
-        return { success:false, message:'คนขับคนนี้มีวันลาในช่วงวันที่จอง' };
-      }
-      booking['ทะเบียนรถ'] = approvalData?.vehiclePlate || booking['ทะเบียนรถ'];
-      booking['ประเภทรถ'] = approvalData?.vehicleType || booking['ประเภทรถ'];
-      booking['คนขับ'] = approvalData?.driverId || booking['คนขับ'];
-      booking['ชื่อคนขับ'] = driver?.['ชื่อ'] || booking['ชื่อคนขับ'];
-      booking['สถานะ'] = 'อนุมัติแล้ว';
-      booking['Calendar Event ID'] = booking['Calendar Event ID'] || 'demo-calendar-' + booking.ID;
-      booking['วันที่เริ่มใหม่'] = '';
-      booking['วันที่สิ้นสุดใหม่'] = '';
-      booking['เวลาออกใหม่'] = '';
-      booking['เวลากลับใหม่'] = '';
-      booking['เหตุผลขอแก้ไขวันเวลา'] = '';
-      booking['วันที่ขอแก้ไขวันเวลา'] = '';
-      return { success: true };
-    }
-    case 'toggleVehicleRequestSentStatus': {
-      const [bookingId, sent] = args;
-      const booking = db.bookings.find(x => String(x.ID) === String(bookingId));
-      if (!booking) return { success:false, message:'ไม่พบรายการจอง' };
-      const nextSent = sent === true || String(sent).toLowerCase() === 'true' || String(sent) === 'ส่งแล้ว';
-      booking['ส่งใบขอใช้รถแล้ว'] = nextSent ? 'ส่งแล้ว' : '';
-      return {
-        success: true,
-        sent: nextSent,
-        value: booking['ส่งใบขอใช้รถแล้ว'],
-        message: nextSent ? 'บันทึกว่าส่งใบขอใช้รถแล้ว' : 'บันทึกว่ายังไม่ส่งใบคำขอใช้รถ'
-      };
-    }
-    case 'rejectBooking': {
-      const booking = db.bookings.find(x => String(x.ID) === String(args[0]));
-      if (booking) {
-        booking['สถานะ'] = 'ไม่อนุมัติ';
-        booking['Calendar Event ID'] = '';
-      }
-      return { success: true };
-    }
-    case 'requestCancelBooking': {
-      const [bookingId, reason] = args;
-      const booking = db.bookings.find(x => String(x.ID) === String(bookingId));
-      if (!booking) return { success:false, message:'ไม่พบรายการจอง' };
-      booking['เหตุผลขอยกเลิก'] = String(reason || '').trim();
-      booking['วันที่ขอยกเลิก'] = getTodayIsoDate();
-      return { success:true, message:'ส่งคำขอยกเลิกการจองไปยังผู้ดูแลระบบแล้ว' };
-    }
-    case 'requestEditBookingDateTime': {
-      const [bookingId, requestData] = args;
-      const booking = db.bookings.find(x => String(x.ID) === String(bookingId));
-      if (!booking) return { success:false, message:'ไม่พบรายการจอง' };
-      const data = requestData || {};
-      booking['วันที่เริ่มใหม่'] = data.startDate || '';
-      booking['วันที่สิ้นสุดใหม่'] = data.endDate || data.startDate || '';
-      booking['เวลาออกใหม่'] = data.startTime || '';
-      booking['เวลากลับใหม่'] = data.endTime || '';
-      booking['เหตุผลขอแก้ไขวันเวลา'] = String(data.reason || '').trim();
-      booking['วันที่ขอแก้ไขวันเวลา'] = new Date().toISOString().slice(0, 16).replace('T', ' ');
-      return { success:true, message:'ส่งคำขอแก้ไขวัน/เวลาไปยังผู้ดูแลระบบแล้ว' };
-    }
-    case 'applyEditBookingDateTimeRequest': {
-      const booking = db.bookings.find(x => String(x.ID) === String(args[0]));
-      if (!booking) return { success:false, message:'ไม่พบรายการจอง' };
-      if (!booking['เหตุผลขอแก้ไขวันเวลา']) return { success:false, message:'ไม่พบคำขอแก้ไขวัน/เวลา' };
-      booking['วันที่เริ่ม'] = booking['วันที่เริ่มใหม่'] || booking['วันที่เริ่ม'];
-      booking['วันที่สิ้นสุด'] = booking['วันที่สิ้นสุดใหม่'] || booking['วันที่สิ้นสุด'];
-      booking['เวลาออก'] = booking['เวลาออกใหม่'] || booking['เวลาออก'];
-      booking['เวลากลับ'] = booking['เวลากลับใหม่'] || booking['เวลากลับ'];
-      booking['สถานะ'] = 'รออนุมัติ';
-      booking['ทะเบียนรถ'] = '';
-      booking['คนขับ'] = '';
-      booking['ชื่อคนขับ'] = '';
-      booking['หมายเหตุคนขับ'] = 'มีการแก้ไขวัน/เวลา กรุณาตรวจสอบและอนุมัติใหม่';
-      booking['Calendar Event ID'] = '';
-      booking['วันที่เริ่มใหม่'] = '';
-      booking['วันที่สิ้นสุดใหม่'] = '';
-      booking['เวลาออกใหม่'] = '';
-      booking['เวลากลับใหม่'] = '';
-      booking['เหตุผลขอแก้ไขวันเวลา'] = '';
-      booking['วันที่ขอแก้ไขวันเวลา'] = '';
-      return { success:true, message:'อัปเดตวัน/เวลาใหม่แล้ว และเปลี่ยนรายการกลับเป็นรออนุมัติ' };
-    }
-    case 'clearEditBookingDateTimeRequest': {
-      const booking = db.bookings.find(x => String(x.ID) === String(args[0]));
-      if (!booking) return { success:false, message:'ไม่พบรายการจอง' };
-      booking['วันที่เริ่มใหม่'] = '';
-      booking['วันที่สิ้นสุดใหม่'] = '';
-      booking['เวลาออกใหม่'] = '';
-      booking['เวลากลับใหม่'] = '';
-      booking['เหตุผลขอแก้ไขวันเวลา'] = '';
-      booking['วันที่ขอแก้ไขวันเวลา'] = '';
-      return { success:true, message:'ล้างคำขอแก้ไขวัน/เวลาแล้ว' };
-    }
-    case 'printVehiclePermissionForm':
-      {
-        const booking = db.bookings.find(x => String(x.ID) === String(args[0]));
-        if (!booking) return { success:false, message:'ไม่พบรายการจอง' };
-      }
-      return {
-        success: true,
-        message: 'สร้างไฟล์ PDF สำหรับดาวน์โหลดเรียบร้อยแล้ว',
-        fileName: 'ใบขออนุญาตใช้รถส่วนกลาง-demo.pdf',
-        mimeType: 'application/pdf',
-        pdfBase64: 'JVBERi0xLjQKJcOkw7zDtsOfCjEgMCBvYmoKPDwvVHlwZSAvQ2F0YWxvZyAvUGFnZXMgMiAwIFI+PgplbmRvYmoKMiAwIG9iago8PC9UeXBlIC9QYWdlcyAvQ291bnQgMCAvS2lkcyBbXT4+CmVuZG9iagp0cmFpbGVyCjw8L1Jvb3QgMSAwIFI+PgolJUVPRg=='
-      };
-    case 'saveVehicle': {
-      const data = args[0];
-      const id = nextSequentialId(db.vehicles, 'V');
-      db.vehicles.push({ ID:id, ประเภทรถ:data.type, ทะเบียนรถ:data.plate, จำนวนที่นั่ง:data.seats, สถานะรถ:data.status || 'พร้อมใช้งาน', รูปรถ:data.imageUrl || '', วันหมดอายุป้ายภาษี:data.taxExpiry || '' });
-      return { success: true, id };
-    }
-    case 'saveDriver': {
-      const data = args[0];
-      const id = nextSequentialId(db.drivers, 'D');
-      db.drivers.push({ ID:id, ชื่อ:data.name, เบอร์โทร:data.phone, เลขใบขับขี่:data.lic, ประเภทใบขับขี่:data.lictype, วันหมดอายุใบขับขี่:data.licexp, สถานะ:'ว่างงาน', หมายเหตุ:data.note || '', รถที่ดูแล:(data.vehiclePlates || []).join(', '), รูปคนขับ:data.imageUrl || '', วันลา:data.leaveDates || '' });
-      return { success: true, id };
-    }
-    case 'updateDriver': {
-      const [driverId, data] = args;
-      const d = db.drivers.find(x => String(x.ID) === String(driverId));
-      if (!d) return { success:false, message:'ไม่พบข้อมูลคนขับ' };
-      const leaveDates = Object.prototype.hasOwnProperty.call(data, 'leaveDates') ? data.leaveDates : d['วันลา'];
-      const normalizedLeaveDates = normalizeLeaveDates(leaveDates);
-      Object.assign(d, { ชื่อ:data.name, เบอร์โทร:data.phone, เลขใบขับขี่:data.lic, ประเภทใบขับขี่:data.lictype, วันหมดอายุใบขับขี่:data.licexp, หมายเหตุ:data.note || '', รถที่ดูแล:(data.vehiclePlates || []).join(', '), รูปคนขับ:data.imageUrl || '', วันลา:normalizedLeaveDates });
-      const affected = db.bookings.filter(b =>
-        b['สถานะ'] === 'อนุมัติแล้ว' &&
-        (String(b['คนขับ'] || '') === String(d.ID || '') || String(b['ชื่อคนขับ'] || '') === String(d['ชื่อ'] || '')) &&
-        isDriverOnLeave(d, b['วันที่เริ่ม'], b['วันที่สิ้นสุด'])
-      );
-      affected.forEach(b => {
-        b['สถานะ'] = 'รออนุมัติ';
-        b['Calendar Event ID'] = '';
-        b['หมายเหตุคนขับ'] = 'คนขับมีวันลาทับกับวันที่จอง กรุณาตรวจสอบและอนุมัติใหม่';
-      });
-      return {
-        success: true,
-        affectedBookings: affected.length,
-        affectedBookingIds: affected.map(b => b.ID),
-        message: affected.length
-          ? `บันทึกข้อมูลคนขับแล้ว และเปลี่ยนรายการที่ทับวันลากลับเป็นรออนุมัติ ${affected.length} รายการ`
-          : 'บันทึกข้อมูลคนขับสำเร็จ'
-      };
-    }
-    case 'updateDriverLeave': {
-      const [driverId, leaveDates] = args;
-      const d = db.drivers.find(x => String(x.ID) === String(driverId));
-      if (!d) return { success:false, message:'ไม่พบข้อมูลคนขับ' };
-      const normalizedLeaveDates = normalizeLeaveDates(leaveDates);
-      d['วันลา'] = normalizedLeaveDates;
-      const affected = db.bookings.filter(b =>
-        b['สถานะ'] === 'อนุมัติแล้ว' &&
-        (String(b['คนขับ'] || '') === String(d.ID || '') || String(b['ชื่อคนขับ'] || '') === String(d['ชื่อ'] || '')) &&
-        isDriverOnLeave(Object.assign({}, d, { 'วันลา': normalizedLeaveDates }), b['วันที่เริ่ม'], b['วันที่สิ้นสุด'])
-      );
-      affected.forEach(b => {
-        b['สถานะ'] = 'รออนุมัติ';
-        b['Calendar Event ID'] = '';
-        b['หมายเหตุคนขับ'] = 'คนขับมีวันลาทับกับวันที่จอง กรุณาตรวจสอบและอนุมัติใหม่';
-      });
-      return {
-        success:true,
-        affectedBookings: affected.length,
-        affectedBookingIds: affected.map(b => b.ID),
-        message: affected.length
-          ? `บันทึกวันลาแล้ว และเปลี่ยนรายการที่ทับวันลากลับเป็นรออนุมัติ ${affected.length} รายการ`
-          : 'บันทึกวันลาสำเร็จ'
-      };
-    }
-    case 'updateVehicle': {
-      const [vehicleId, data] = args;
-      const v = db.vehicles.find(x => String(x.ID) === String(vehicleId));
-      if (!v) return { success:false, message:'ไม่พบรถ' };
-      Object.assign(v, { ประเภทรถ:data.type, ทะเบียนรถ:data.plate, จำนวนที่นั่ง:data.seats, สถานะรถ:data.status || 'พร้อมใช้งาน', รูปรถ:data.imageUrl || '', วันหมดอายุป้ายภาษี:data.taxExpiry || '' });
-      return { success: true };
-    }
-    case 'deleteVehicle': {
-      const vehicleId = args[0];
-      const index = db.vehicles.findIndex(x => String(x.ID) === String(vehicleId));
-      if (index === -1) return { success:false, message:'ไม่พบรถ' };
-      db.vehicles.splice(index, 1);
-      return { success: true };
-    }
-    case 'updateDriverStatus':return { success: true };
-    case 'changeBookingStatus': {
-      const [bookingId, newStatus, reason] = args;
-      const booking = db.bookings.find(x => String(x.ID) === String(bookingId));
-      if (!booking) return { success:false, message:'ไม่พบรายการจอง' };
-      booking['สถานะ'] = newStatus;
-      if (newStatus !== 'อนุมัติแล้ว') booking['Calendar Event ID'] = '';
-      if (newStatus === 'ยกเลิกการจอง') {
-        booking['เหตุผลขอยกเลิก'] = reason || booking['เหตุผลขอยกเลิก'] || '';
-        booking['วันที่ขอยกเลิก'] = new Date().toISOString().slice(0, 16).replace('T', ' ');
-      }
-      if (newStatus === 'รออนุมัติ') {
-        booking['คนขับ'] = '';
-        booking['ชื่อคนขับ'] = '';
-        booking['ทะเบียนรถ'] = '';
-        booking['เหตุผลขอยกเลิก'] = '';
-        booking['วันที่ขอยกเลิก'] = '';
-      }
-      return { success:true };
-    }
-    case 'assignDriver':      return { success: true };
-    case 'deleteDriver':      return { success: true };
-    default: return null;
-  }
+  if (read) pendingReads.set(key,task);
+  return task;
 }
 
 /* ==============================================================
@@ -6190,6 +5768,7 @@ const PAGE_TITLES = {
   dashboard:   '📊 Dashboard',
   'driver-schedule': '📅 ตารางงานคนขับรถ',
   admin:       '🛡️ อนุมัติการจอง',
+  'system-settings': 'จัดการระบบ',
   vehicles:    '🚐 จัดการรถ',
   drivers:     '👨‍✈️ จัดการคนขับรถ',
   assign:      '🔗 มอบหมายคนขับ',
@@ -6217,6 +5796,7 @@ function activatePage(page) {
 }
 
 function navigate(page) {
+  if (page === 'system-settings' && APP.currentUser?.role !== 'Admin') return;
   activatePage(page);
   // Load page data
   switch(page) {
@@ -6235,6 +5815,7 @@ function navigate(page) {
     case 'vehicles':    loadVehicles().then(() => renderVehiclesTable()); break;
     case 'drivers':     loadDriversPage(); break;
     case 'assign':      loadAssignPage(); break;
+    case 'system-settings': loadSystemSettings(); break;
   }
 
   // Mobile: close sidebar
@@ -6587,7 +6168,7 @@ function renderDashboardRankings(bookings) {
 async function loadDriverSchedule() {
   await Promise.all([
     loadDrivers(),
-    loadBookings()
+    loadMonthRows(getDriverScheduleMonth().value)
   ]);
 
   const monthInput = document.getElementById('driver-schedule-month');
@@ -6644,7 +6225,7 @@ function dateInRange(date, startDate, endDate) {
 }
 
 function getDriverBookingsOnDate(driver, date) {
-  return (APP.allBookings || []).filter(b => {
+  return (APP.monthRows || []).filter(b => {
     if (b['สถานะ'] !== 'อนุมัติแล้ว') return false;
     const driverMatched = String(b['คนขับ'] || '') === String(driver.ID || '') ||
       (b['ชื่อคนขับ'] && String(b['ชื่อคนขับ']) === String(driver['ชื่อ'] || ''));
@@ -6655,7 +6236,7 @@ function getDriverBookingsOnDate(driver, date) {
 function getDriverBookingsInMonth(driver, year, month) {
   const monthStart = `${year}-${String(month).padStart(2, '0')}-01`;
   const monthEnd = `${year}-${String(month).padStart(2, '0')}-${String(new Date(year, month, 0).getDate()).padStart(2, '0')}`;
-  const matched = (APP.allBookings || []).filter(b => {
+  const matched = (APP.monthRows || []).filter(b => {
     if (b['สถานะ'] !== 'อนุมัติแล้ว') return false;
     const driverMatched = String(b['คนขับ'] || '') === String(driver.ID || '') ||
       (b['ชื่อคนขับ'] && String(b['ชื่อคนขับ']) === String(driver['ชื่อ'] || ''));
@@ -6781,8 +6362,17 @@ function showBookingDetailModal(bookings) {
   });
 }
 
+function findVisibleBooking(id) {
+  if (APP.currentPage === 'calendar') {
+    const event = APP.calendar?.getEventById(String(id));
+    if (event) return {ID:id,...event.extendedProps};
+  }
+  const rows = ['driver-schedule','my-bookings'].includes(APP.currentPage) ? APP.monthRows : APP.allBookings;
+  return rows.find(b => String(b.ID) === String(id));
+}
+
 async function requestBookingCancellation(bookingId) {
-  const booking = (APP.allBookings || []).find(b => String(b.ID) === String(bookingId));
+  const booking = findVisibleBooking(bookingId);
   const { value: reason, isConfirmed } = await Swal.fire({
     icon: 'warning',
     title: 'ขอยกเลิกการจอง',
@@ -6807,15 +6397,15 @@ async function requestBookingCancellation(bookingId) {
 
   if (res.success) {
     Swal.fire({ icon:'success', title:'ส่งคำขอยกเลิกแล้ว', text: res.message || 'ระบบแจ้งผู้ดูแลระบบทาง LINE แล้ว', confirmButtonColor:'#1565c0' });
-    await loadMyBookings();
     if (APP.currentPage === 'calendar') await initCalendar();
+    else await loadMyBookings();
   } else {
     Swal.fire({ icon:'error', title:'เกิดข้อผิดพลาด', text: res.message || 'ไม่สามารถส่งคำขอยกเลิกได้', confirmButtonColor:'#1565c0' });
   }
 }
 
 async function requestBookingDateTimeEdit(bookingId) {
-  const booking = (APP.allBookings || []).find(b => String(b.ID) === String(bookingId));
+  const booking = findVisibleBooking(bookingId);
   const today = getTodayIsoDate();
   const minAttr = shouldBlockPastBookingDates() ? `min="${today}"` : '';
   const { value: requestData, isConfirmed } = await Swal.fire({
@@ -6885,8 +6475,8 @@ async function requestBookingDateTimeEdit(bookingId) {
 
   if (res.success) {
     Swal.fire({ icon:'success', title:'ส่งคำขอแก้ไขแล้ว', text: res.message || 'ระบบแจ้งผู้ดูแลระบบแล้ว', confirmButtonColor:'#1565c0' });
-    await loadMyBookings();
     if (APP.currentPage === 'calendar') await initCalendar();
+    else await loadMyBookings();
   } else {
     Swal.fire({ icon:'error', title:'เกิดข้อผิดพลาด', text: res.message || 'ไม่สามารถส่งคำขอแก้ไขได้', confirmButtonColor:'#1565c0' });
   }
@@ -6895,7 +6485,7 @@ async function requestBookingDateTimeEdit(bookingId) {
 function openDriverScheduleBookingDetails(idList) {
   const ids = String(idList || '').split('|').map(id => id.trim()).filter(Boolean);
   const bookings = ids
-    .map(id => (APP.allBookings || []).find(b => String(b.ID) === String(id)))
+    .map(id => (APP.monthRows || []).find(b => String(b.ID) === String(id)))
     .filter(Boolean);
   showBookingDetailModal(bookings);
 }
@@ -6986,11 +6576,14 @@ function changeDriverScheduleMonth(offset) {
   renderDriverSchedule();
 }
 
-function renderDriverSchedule() {
+async function renderDriverSchedule() {
   const container = document.getElementById('driver-schedule-table');
   if (!container) return;
 
   const { value, year, month } = getDriverScheduleMonth();
+  const scheduleBookings = await loadMonthRows(value);
+  if (APP.currentPage !== 'driver-schedule' || value !== getDriverScheduleMonth().value) return;
+  APP.monthRows = scheduleBookings;
   const days = getMonthDays(year, month);
   const hiddenIds = readHiddenDriverIds();
   const drivers = APP.drivers.filter(driver => !hiddenIds.has(String(driver.ID)));
@@ -7127,10 +6720,8 @@ async function openAppHome() {
   activatePage('calendar');
   showAppScreen();
 
-  const authToken = APP.authToken;
-  if (await initializeAppData() && APP.authToken === authToken && APP.currentPage === 'calendar') {
-    renderCalendar(APP.allBookings);
-  }
+  filterVehicles();
+  renderCalendar();
 }
 
 async function handleLoginSubmit(event) {
@@ -7160,6 +6751,8 @@ async function handleLoginSubmit(event) {
       errorBox.textContent = 'หน้าเว็บและ Apps Script เป็นคนละเวอร์ชัน กรุณาอัปเดตทั้ง GS และ index แล้ว Deploy ใหม่';
       return;
     }
+    passwordInput.value = '';
+    acceptSessionData(res.initial);
     APP.currentUser = res.user;
     APP.authToken = String(res.authToken || '');
     APP.authFailureHandled = false;
@@ -7189,6 +6782,7 @@ async function loadCurrentUser() {
         if (!sessionResult || !sessionResult.success || sessionResult.apiVersion !== CLIENT_API_VERSION) {
           throw new Error('หน้าเว็บและ Apps Script เป็นคนละเวอร์ชัน กรุณาเข้าสู่ระบบใหม่');
         }
+        acceptSessionData(sessionResult.initial);
         APP.currentUser = sessionResult.user;
       }
     } catch (err) {
@@ -7211,6 +6805,7 @@ async function loadCurrentUser() {
 function applyCurrentUser() {
   const u = APP.currentUser;
   document.body.classList.toggle('mobile-nav-admin', u.role === 'Admin');
+  document.getElementById('nav-system-settings').hidden = u.role !== 'Admin';
   const displayName = u.name || u.email || 'ผู้ใช้งาน';
   document.getElementById('user-name-display').textContent = displayName;
   document.getElementById('user-avatar').textContent = displayName[0].toUpperCase();
@@ -7411,6 +7006,23 @@ function limitBookingTextPaste(event, input, max, label) {
    SUBMIT BOOKING
 ============================================================== */
 async function submitBooking() {
+  const submit = document.getElementById('btn-submit');
+  if (submit.disabled) return;
+  submit.disabled = true;
+  try {
+    await confirmAndSaveBooking();
+  } catch (err) {
+    hideLoading();
+    if (!isAuthSessionError(err)) await Swal.fire({
+      icon:'error',title:'กรุณาตรวจสอบสถานะก่อนจองซ้ำ',
+      text:err.message || 'ไม่สามารถยืนยันผลการบันทึกได้'
+    });
+  } finally {
+    submit.disabled = false;
+  }
+}
+
+async function confirmAndSaveBooking() {
   const formData = {
     bookerName:     document.getElementById('f-name').value.trim(),
     bookerPhone:    document.getElementById('f-phone').value.trim(),
@@ -7539,9 +7151,8 @@ function clearForm() {
    MY BOOKINGS
 ============================================================== */
 async function loadMyBookings() {
-  await loadBookings();
   setMyBookingCurrentMonthFilter();
-  filterMyBookings();
+  await filterMyBookings();
 }
 
 function resetMyBookingFilters() {
@@ -7557,7 +7168,7 @@ function resetMyBookingFilters() {
   filterMyBookings();
 }
 
-function filterMyBookings() {
+async function filterMyBookings() {
   const q = document.getElementById('my-search').value.toLowerCase();
   const day = document.getElementById('my-filter-day')?.value || '';
   const month = document.getElementById('my-filter-month')?.value || '';
@@ -7565,7 +7176,10 @@ function filterMyBookings() {
   const permissionSent = document.getElementById('my-filter-permission-sent')?.value || '';
   const department = document.getElementById('my-filter-department')?.value || '';
 
-  renderMyBookings(APP.allBookings.filter(b => {
+  const rows = await loadMonthRows(month);
+  if (APP.currentPage !== 'my-bookings' || month !== document.getElementById('my-filter-month').value) return;
+  APP.monthRows = rows;
+  renderMyBookings(rows.filter(b => {
     const usageDate = String(b['วันที่เริ่ม'] || '').substring(0, 10);
     const searchOk =
       String(b['ชื่อผู้จอง'] || '').toLowerCase().includes(q) ||
@@ -7693,7 +7307,7 @@ function renderMyBookings(list) {
 }
 
 function showBookingDetailModalById(bookingId) {
-  const booking = (APP.allBookings || []).find(b => String(b.ID) === String(bookingId));
+  const booking = findVisibleBooking(bookingId);
   if (booking) showBookingDetailModal(booking);
 }
 
@@ -8844,17 +8458,19 @@ function openBookingFromCalendarDate(dateText) {
 }
 
 async function initCalendar() {
-  renderCalendar(await loadBookings(null, true));
+  if (APP.currentPage !== 'calendar') return;
+  calendarCache.clear();
+  renderCalendar();
 }
 
-function renderCalendar(bookings) {
+function renderCalendar() {
   const statusIcons = {
     'รออนุมัติ': '⏳',
     'อนุมัติแล้ว': '✅',
     'ไม่อนุมัติ': '❌',
     'ยกเลิกการจอง': '🚫',
   };
-  const events = bookings
+  const makeEvents = bookings => bookings
     .filter(b => b['สถานะ'] !== 'ยกเลิกการจอง')
     .map(b => {
       const range = getBookingCalendarRange(b);
@@ -8903,7 +8519,15 @@ function renderCalendar(bookings) {
       center: 'title',
       right: calendarIsMobile ? 'listWeek,dayGridMonth' : 'dayGridMonth,timeGridWeek,listWeek',
     },
-    events,
+    async events(info) {
+      const range = {from:info.startStr.slice(0,10),to:info.endStr.slice(0,10)};
+      const cached = calendarCache.get(range.from+range.to);
+      if (cached && cached.until > Date.now()) return makeEvents(cached.data.bookings);
+      const data = await gasCall('getInitialData',range);
+      cacheCalendar(data);
+      return makeEvents(data.bookings);
+    },
+    eventSourceFailure: showDataLoadError,
     eventContent(info) {
       const b = info.event.extendedProps;
       const icon = statusIcons[b['สถานะ']] || '•';

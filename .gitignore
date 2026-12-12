@@ -1,0 +1,17 @@
+*.sql
+!cloudflare/booking.sql
+.env*
+.dev.vars*
+.wrangler/
+node_modules/
+*.bak
+*.sqlite*
+*.dump
+*.log
+*.private.*
+*.zip
+range-*.json
+Code.gs
+GS.txt
+private/
+backups/

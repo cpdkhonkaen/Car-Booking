@@ -1,0 +1,88 @@
+const SYSTEM_SETTINGS_PROPERTY = 'CAR_BOOKING_SYSTEM_SETTINGS_V1';
+const SYSTEM_LINE_OPTIONS = ['newBooking', 'cancelRequest', 'editTimeRequest', 'expiry', 'driverLeave'];
+
+function _systemLineSettings_() {
+  const raw = SCRIPT_PROPERTIES.getProperty(SYSTEM_SETTINGS_PROPERTY);
+  const saved = raw ? JSON.parse(raw) : {};
+  return SYSTEM_LINE_OPTIONS.reduce((result, key) => {
+    result[key] = saved[key] !== false;
+    return result;
+  }, {});
+}
+
+function _systemLineEnabled_(key) {
+  return _systemLineSettings_()[key] !== false;
+}
+
+function _systemSettingsResponse_(payload) {
+  return ContentService.createTextOutput(JSON.stringify(payload))
+    .setMimeType(ContentService.MimeType.JSON);
+}
+
+// Deliberately separate from the JSONP API. Session tokens and edits stay in the POST body.
+function doPost(e) {
+  try {
+    const raw = e.postData.contents;
+    if (raw.length > 140000) throw Error();
+    const packet = JSON.parse(raw);
+    const key = SCRIPT_PROPERTIES.getProperty('CAR_BOOKING_D1_' + CAR_BOOKING_DEPLOYMENT.toUpperCase() + '_BRIDGE_KEY');
+    if (!key || key.length < 32 || typeof packet.data !== 'string') throw Error();
+    const sig = Utilities.base64Encode(Utilities.computeHmacSha256Signature('booking-v1:' + packet.data, key, Utilities.Charset.UTF_8));
+    if (sig !== packet.sig) throw Error();
+    const r = JSON.parse(packet.data);
+    if (!Number.isSafeInteger(r.ts) || Math.abs(Date.now()-r.ts)>120000 || !_d1Mode_()) throw Error();
+    if (r.action === 'scheduledExpiry' && CAR_BOOKING_DEPLOYMENT === 'production') {
+      const result = _withScriptLock_(function(){return _notifyAdminExpiryAlerts_({force:false});});
+      return _systemSettingsResponse_({ok:!!result.success});
+    }
+    if (['readSystemSettings','saveSystemNotifications'].includes(r.action)) {
+      return _settingsPost_({postData:{contents:JSON.stringify({action:r.action,authToken:r.authToken,notifications:r.args[0]})}});
+    }
+    if (!Object.prototype.hasOwnProperty.call(_publicApiMap_(),r.action)) throw Error();
+    const result = _invokePublicApi_(r.action,r.args,r.authToken);
+    return _systemSettingsResponse_({ok:true,result:result,d1:true});
+  } catch (err) {
+    return _systemSettingsResponse_({ok:false,error:/เซสชัน|ไม่มีสิทธิ์/.test(err.message)?err.message:'ดำเนินการไม่สำเร็จ'});
+  }
+}
+
+function _settingsPost_(e) {
+  try {
+    const body = e && e.postData && e.postData.contents;
+    if (typeof body !== 'string' || body.length > 4096) {
+      return _systemSettingsResponse_({ ok: false, message: 'คำขอไม่ถูกต้อง' });
+    }
+    const request = JSON.parse(body);
+    const session = request && _getAuthSession_(request.authToken);
+    if (!session || session.user.role !== 'Admin') {
+      return _systemSettingsResponse_({ ok: false, message: 'กรุณาเข้าสู่ระบบด้วยสิทธิ์ผู้ดูแล' });
+    }
+    if (request.action === 'readSystemSettings') {
+      const line = _lineAdminConfig_();
+      let calendarAccessible = false;
+      try { calendarAccessible = Boolean(_bookingCalendar_()); } catch (error) { /* Availability only */ }
+      return _systemSettingsResponse_({
+        ok: true,
+        notifications: _systemLineSettings_(),
+        lineConfigured: Boolean(line.token && line.targetId),
+        calendarAccessible: calendarAccessible
+      });
+    }
+    if (request.action === 'saveSystemNotifications') {
+      const options = request.notifications;
+      if (!options || Object.keys(options).length !== SYSTEM_LINE_OPTIONS.length ||
+          !SYSTEM_LINE_OPTIONS.every(key => typeof options[key] === 'boolean')) {
+        return _systemSettingsResponse_({ ok: false, message: 'การตั้งค่าแจ้งเตือนไม่ครบหรือไม่ถูกต้อง' });
+      }
+      const clean = SYSTEM_LINE_OPTIONS.reduce((result, key) => {
+        result[key] = options[key];
+        return result;
+      }, {});
+      SCRIPT_PROPERTIES.setProperty(SYSTEM_SETTINGS_PROPERTY, JSON.stringify(clean));
+      return _systemSettingsResponse_({ ok: true, notifications: clean });
+    }
+    return _systemSettingsResponse_({ ok: false, message: 'ไม่พบคำสั่งจัดการระบบ' });
+  } catch (error) {
+    return _systemSettingsResponse_({ ok: false, message: 'ระบบจัดการตั้งค่าขัดข้อง กรุณาลองใหม่' });
+  }
+}
