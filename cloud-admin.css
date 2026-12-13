@@ -4,10 +4,6 @@
 #login-password-toggle{position:absolute;inset-inline-end:.35rem;top:50%;transform:translateY(-50%);display:grid;place-items:center;min-width:44px;min-height:44px;border:0;border-radius:8px;background:transparent;color:var(--primary,#1557a6)}
 #login-password-toggle:hover,#login-password-toggle:focus-visible{background:#6a9bd522}
 body.dark-mode #login-password-toggle{color:#c5dfff}
-.login-remember{display:flex;align-items:center;gap:.55rem;width:fit-content;margin:.9rem 0 0;color:#364e70;font-size:1rem;text-align:left;cursor:pointer}
-.login-remember input{width:1.15rem;height:1.15rem;flex:none;accent-color:#164ca1}
-.login-remember small{margin-inline-start:.25rem;opacity:.82}
-body.dark-mode .login-remember{color:#d4e5fa}
 #booking-account-form label{display:block;margin-bottom:1rem;font-weight:600}
 #booking-account-form label>*{margin-top:.35rem}
 #booking-account-create summary{list-style:none}

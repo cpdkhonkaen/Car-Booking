@@ -14,7 +14,7 @@
   <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
   <script src="./install.js" defer></script>
   <script src="./admin-settings.js?v=20261213-3" defer></script>
-  <link rel="stylesheet" href="./cloud-admin.css?v=20261213-4">
+  <link rel="stylesheet" href="./cloud-admin.css?v=20261213-5">
 
   <!-- Google Fonts -->
   <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@300;400;500;600;700&family=IBM+Plex+Sans+Thai:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
@@ -4208,10 +4208,6 @@
       <button type="button" id="login-password-toggle" aria-label="แสดงรหัสผ่าน" title="แสดงรหัสผ่าน" aria-controls="login-password"
         onclick="setLoginPasswordVisible(document.getElementById('login-password').type === 'password')"><i class="bi bi-eye" aria-hidden="true"></i></button>
     </div>
-    <label class="login-remember">
-      <input type="checkbox" id="login-remember-device">
-      <span>จดจำเครื่องนี้ <small>สำหรับอุปกรณ์ส่วนตัว</small></span>
-    </label>
     <button type="submit" class="login-button" id="login-button">เข้าสู่ระบบ</button>
     <div class="login-error" id="login-error"></div>
     <button type="button" class="login-install" data-install-app hidden>ติดตั้งแอป</button>
@@ -6851,7 +6847,6 @@ function showLoginScreen() {
   const passwordInput = document.getElementById('login-password');
   const errorBox = document.getElementById('login-error');
   if (passwordInput) passwordInput.value = '';
-  document.getElementById('login-remember-device').checked=false;
   setLoginPasswordVisible(false);
   if (errorBox) errorBox.textContent = '';
   setTimeout(() => passwordInput && passwordInput.focus(), 50);
@@ -6889,7 +6884,6 @@ async function handleLoginSubmit(event) {
   const button = document.getElementById('login-button');
   const errorBox = document.getElementById('login-error');
   const password = String(passwordInput.value || '').trim();
-  const rememberDevice = document.getElementById('login-remember-device').checked;
 
   errorBox.textContent = '';
   if (!password) {
@@ -6901,7 +6895,7 @@ async function handleLoginSubmit(event) {
   button.disabled = true;
   button.textContent = 'กำลังเข้าสู่ระบบ...';
   try {
-    const res = await gasCall('loginWithPassword', password, rememberDevice);
+    const res = await gasCall('loginWithPassword', password, true);
     if (!res || !res.success) {
       errorBox.textContent = res?.message || 'รหัสผ่านไม่ถูกต้อง';
       passwordInput.focus();
@@ -6918,7 +6912,7 @@ async function handleLoginSubmit(event) {
     APP.authToken = String(res.authToken || '');
     APP.authFailureHandled = false;
     storeTabSession();
-    setRememberDevice(rememberDevice);
+    setRememberDevice(true);
     await openAppHome();
   } catch (err) {
     errorBox.textContent = err.message || 'ไม่สามารถเข้าสู่ระบบได้';
