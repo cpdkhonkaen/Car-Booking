@@ -104,4 +104,36 @@ assert.equal(calendarReads,2);
 clock=15*60*1000;
 await calendarContext.loadCalendarRange(december);
 assert.equal(calendarReads,3);
+
+const newStorage=()=>{
+  const storage=new Map();
+  return {
+    getItem:key=>storage.get(key)??null,
+    setItem:(key,value)=>storage.set(key,value),
+    removeItem:key=>storage.delete(key)
+  };
+};
+let restores=0,shownLogin=0,initialLoaded=false;
+const restoreContext={
+  localStorage:newStorage(),sessionStorage:newStorage(),APP:{},
+  CLIENT_API_VERSION:'expected',document:{getElementById:()=>({textContent:''})},
+  showLoginScreen(){shownLogin++},
+  acceptSessionData(){initialLoaded=true},
+  async gasCall(action){
+    assert.equal(action,'resumeSession');
+    restores++;
+    return {success:true,user:{role:'User'},authToken:'synthetic-tab-session',initial:{},apiVersion:'expected'};
+  }
+};
+runInNewContext(html.slice(html.indexOf('const REMEMBER_DEVICE_KEY'),html.indexOf('function clearStoredAuthSession('))+
+  html.slice(html.indexOf('async function loadCurrentUser('),html.indexOf('function applyCurrentUser(')),restoreContext);
+assert.equal(await restoreContext.loadCurrentUser(),false);
+assert.equal(restores,0);
+assert.equal(shownLogin,1);
+restoreContext.setRememberDevice(true);
+assert.equal(await restoreContext.loadCurrentUser(),true);
+assert.equal(restores,1);
+assert.equal(initialLoaded,true);
+assert.equal(restoreContext.APP.currentUser.role,'User');
+assert.equal(restoreContext.sessionStorage.getItem('vehicleBookingAuthToken'),'synthetic-tab-session');
 console.log('Concurrency, date boundaries, D1 reads, auth, CORS, inline scripts and 10:1 dedup passed.');

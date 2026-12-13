@@ -2,6 +2,22 @@ import {auth,config,accountLabels} from './accounts.mjs';
 import {fleet,fleetAction} from './fleet.mjs';
 import {usage} from './usage.mjs';
 const origin = 'https://cpdkhonkaen.github.io';
+const rememberedSessionName = '__Host-car-booking-session';
+const sessionTokenPattern = /^cb3\.[a-f0-9-]{72}$/;
+function rememberedCookie(token='',maxAge=0) {
+  return `${rememberedSessionName}=${token}; Path=/; Max-Age=${maxAge}; Secure; HttpOnly; SameSite=None; Partitioned`;
+}
+function rememberedToken(request) {
+  for(const cookie of (request.headers.get('Cookie')||'').split(';')){
+    const prefix=rememberedSessionName+'=';
+    const pair=cookie.trim();
+    if(pair.startsWith(prefix)){
+      const token=pair.slice(prefix.length);
+      if(sessionTokenPattern.test(token))return token;
+    }
+  }
+  return '';
+}
 const reads = new Set(['getInitialData','getBookings','getDrivers','getVehicles']);
 const accountWrites = new Set(['changePassword','disableLegacyPasswords','createBookingAccount','deleteBookingAccount']);
 const guestMethods = new Set(['getInitialData','getSessionUser','logoutSession']);
@@ -92,24 +108,32 @@ export async function legacy(env,body) {
 }
 export async function api(request,env,ctx){
   if(request.headers.get('Origin')!==origin)return new Response(null,{status:403});
-  const headers={'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Methods':'POST',
+  const headers={'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Credentials':'true','Access-Control-Allow-Methods':'POST',
     'Access-Control-Allow-Headers':'Content-Type','Access-Control-Max-Age':'600','Vary':'Origin','Cache-Control':'no-store'};
-  const reply=(body,status=200)=>Response.json(body,{headers,status});
+  const reply=(body,status=200,cookie)=>Response.json(body,{
+    headers:cookie?{...headers,'Set-Cookie':cookie}:headers,status
+  });
   if(request.method==='OPTIONS')return new Response(null,{headers,status:204});
   if(request.method!=='POST')return reply({ok:false},405);
   try{
     const raw=await request.text();
     if(raw.length>64000)return reply({ok:false},413);
-    const {fn,args=[],authToken,range}=JSON.parse(raw);
+    const {fn:action,args=[],authToken:suppliedToken,range}=JSON.parse(raw);
+    const resume=action==='resumeSession';
+    const fn=resume?'getSessionUser':action;
     if(!methods.has(fn)||!Array.isArray(args)||args.length>8 ||
         (range!==undefined&&!validRange(range)) || (fn==='getInitialData'&&!range))return reply({ok:false},400);
-    if(fn!=='loginWithPassword' && (!authToken||typeof authToken!=='string'))return reply({ok:false},401);
+    const authToken=resume?rememberedToken(request):suppliedToken;
+    if(fn!=='loginWithPassword' && (!authToken||typeof authToken!=='string')){
+      if(resume)return reply({ok:false,error:'เบราว์เซอร์ไม่มีเซสชันที่จดจำไว้'},401,rememberedCookie());
+      return reply({ok:false},401);
+    }
     const read=reads.has(fn);
     if(env.BRIDGE_READ_ONLY==='1'&&accountWrites.has(fn))return reply({ok:false,error:'ระบบปิดปรับปรุง'},503);
     const cfg=await config(env.DB);
     const session=await auth(env,request,cfg,legacy,fn,args,authToken);
     const user=session.user;
-    if(!session.result&&!user)return reply({ok:false,error:'เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่'},403);
+    if(!session.result&&!user)return reply({ok:false,error:'เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่'},403,resume?rememberedCookie():undefined);
     if(user?.role==='Guest'&&!guestMethods.has(fn))return reply({ok:false,error:'Guest ดูปฏิทินการจองได้อย่างเดียว'},403);
     const admin=user?.role==='Admin';
     const signed=body=>legacy(env,{...body,cloudUser:user,options:cfg.notifications});
@@ -143,6 +167,15 @@ export async function api(request,env,ctx){
       ?{ok:true,d1:true,result:session.result||{success:true,user,apiVersion:'2026-07-12-auth-v2'}}
       :await signed({action:fn,args});
     if(!payload.ok)return reply({ok:false,error:payload.error||payload.message},403);
+    if(resume)payload.result.authToken=authToken;
+    let cookie;
+    if(fn==='logoutSession')cookie=rememberedCookie();
+    if(fn==='loginWithPassword'&&payload.result?.success){
+      const {authToken,expiresAt}=payload.result;
+      cookie=args[1]===true&&sessionTokenPattern.test(authToken)&&Number.isFinite(expiresAt)
+        ?rememberedCookie(authToken,Math.max(0,Math.floor((expiresAt-Date.now())/1000)))
+        :rememberedCookie();
+    }
     if(read || (range && ['loginWithPassword','getSessionUser'].includes(fn) && payload.result?.success)){
       const session=payload.result;
       if(!session?.success || !['Admin','User','Guest'].includes(session.user?.role)||payload.d1!==true)
@@ -150,9 +183,9 @@ export async function api(request,env,ctx){
       const result=session.user.role==='Guest'
         ?await guestCalendar(env.DB,range)
         :await data(env.DB,read && fn==='getInitialData'?'calendar':read?fn:'getInitialData',range);
-      return reply({ok:true,result:read?result:{...session,initial:result}});
+      return reply({ok:true,result:read?result:{...session,initial:result}},200,cookie);
     }
-    return reply({ok:true,result:payload.result??payload});
+    return reply({ok:true,result:payload.result??payload},200,cookie);
   }catch(error){
     if(error instanceof RangeError&&error.message.startsWith('กรุณารอ'))return reply({ok:false,error:error.message},429);
     return reply({ok:false,error:'ติดต่อระบบจองรถไม่ได้ กรุณาตรวจสอบสถานะก่อนทำรายการอีกครั้ง'},502);

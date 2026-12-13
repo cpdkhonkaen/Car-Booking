@@ -14,7 +14,7 @@
   <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
   <script src="./install.js" defer></script>
   <script src="./admin-settings.js?v=20261213-3" defer></script>
-  <link rel="stylesheet" href="./cloud-admin.css?v=20261213-3">
+  <link rel="stylesheet" href="./cloud-admin.css?v=20261213-4">
 
   <!-- Google Fonts -->
   <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@300;400;500;600;700&family=IBM+Plex+Sans+Thai:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
@@ -4208,6 +4208,10 @@
       <button type="button" id="login-password-toggle" aria-label="แสดงรหัสผ่าน" title="แสดงรหัสผ่าน" aria-controls="login-password"
         onclick="setLoginPasswordVisible(document.getElementById('login-password').type === 'password')"><i class="bi bi-eye" aria-hidden="true"></i></button>
     </div>
+    <label class="login-remember">
+      <input type="checkbox" id="login-remember-device">
+      <span>จดจำเครื่องนี้ <small>สำหรับอุปกรณ์ส่วนตัว</small></span>
+    </label>
     <button type="submit" class="login-button" id="login-button">เข้าสู่ระบบ</button>
     <div class="login-error" id="login-error"></div>
     <button type="button" class="login-install" data-install-app hidden>ติดตั้งแอป</button>
@@ -5794,7 +5798,24 @@ function isAuthSessionError(err) {
   return /เซสชัน|รหัสเซสชัน|ยืนยันตัวตน|เข้าสู่ระบบใหม่|หน้าเว็บอาจเป็นเวอร์ชันเก่า/.test(message);
 }
 
-function clearStoredAuthSession() {
+const REMEMBER_DEVICE_KEY = 'car-booking:remember-device:v1';
+function setRememberDevice(enabled) {
+  try {
+    if(enabled)localStorage.setItem(REMEMBER_DEVICE_KEY,'1');
+    else localStorage.removeItem(REMEMBER_DEVICE_KEY);
+  } catch { /* The tab session remains available when persistent storage is disabled. */ }
+}
+function remembersDevice() {
+  try { return localStorage.getItem(REMEMBER_DEVICE_KEY)==='1'; }
+  catch { return false; }
+}
+function storeTabSession() {
+  sessionStorage.setItem('vehicleBookingUser',JSON.stringify(APP.currentUser));
+  sessionStorage.setItem('vehicleBookingAuthToken',APP.authToken);
+}
+
+function clearStoredAuthSession({forgetDevice=true}={}) {
+  if(forgetDevice)setRememberDevice(false);
   document.getElementById('cloud-password')?.reset();
   document.querySelector('#cloud-password select')?.replaceChildren();
   document.getElementById('disable-legacy-passwords').hidden = true;
@@ -5813,7 +5834,7 @@ function clearStoredAuthSession() {
 function ensureAuthStorageVersion() {
   const currentVersion = sessionStorage.getItem(AUTH_STORAGE_VERSION_KEY);
   if (currentVersion === AUTH_STORAGE_VERSION) return;
-  clearStoredAuthSession();
+  clearStoredAuthSession({forgetDevice:false});
   sessionStorage.setItem(AUTH_STORAGE_VERSION_KEY, AUTH_STORAGE_VERSION);
 }
 
@@ -5843,20 +5864,26 @@ function gasCall(fn, ...args) {
   const key = read ? JSON.stringify([generation,fn,args]) : null;
   if (read && pendingReads.has(key)) return pendingReads.get(key);
   const range = fn === 'getInitialData' ? args.shift() :
-    ['loginWithPassword','getSessionUser'].includes(fn) ? monthWindow() : undefined;
+    ['loginWithPassword','getSessionUser','resumeSession'].includes(fn) ? monthWindow() : undefined;
+  const useCookie=['loginWithPassword','resumeSession','logoutSession'].includes(fn);
   const task = fetch(BOOKING_API,{
-    method:'POST', credentials:'omit', redirect:'error', cache:'no-store',
+    method:'POST', credentials:useCookie?'include':'omit', redirect:'error', cache:'no-store',
+    keepalive:fn==='logoutSession',
     headers:{'Content-Type':'text/plain;charset=UTF-8'},
     body:JSON.stringify({fn,args,authToken,range}),signal:AbortSignal.timeout(60000)
   }).then(async response=>{
     const payload = await response.json();
-    if (authToken !== APP.authToken || (read && generation !== APP.dataCacheGeneration))
+    if (fn!=='logoutSession' && (authToken !== APP.authToken || (read && generation !== APP.dataCacheGeneration)))
       throw Error('ข้อมูลเปลี่ยนแปลง กรุณาโหลดใหม่');
-    if (!response.ok || !payload.ok) throw Error(payload.error || 'ติดต่อระบบจองรถไม่ได้');
+    if (!response.ok || !payload.ok) {
+      const error=Error(payload.error||'ติดต่อระบบจองรถไม่ได้');
+      error.status=response.status;
+      throw error;
+    }
     if (DATA_MUTATION_FUNCTIONS.has(fn) && payload.result?.success !== false) resetClientDataCache();
     return payload.result;
   }).catch(err=>{
-    if (authToken === APP.authToken) handleAuthSessionFailure(err);
+    if (fn!=='resumeSession'&&fn!=='logoutSession'&&authToken===APP.authToken)handleAuthSessionFailure(err);
     throw err;
   }).finally(()=>{
     if (pendingReads.get(key) === task) pendingReads.delete(key);
@@ -5951,15 +5978,16 @@ function setAdminDefaultStatusFilter() {
 }
 
 async function logout() {
-  try {
-    if (APP.authToken) await gasCall('logoutSession');
-  } catch (err) {
-    console.warn('Server logout skipped:', err);
-  }
+  const pending=APP.authToken?gasCall('logoutSession'):null;
   clearStoredAuthSession();
   APP.authFailureHandled = false;
   closeSidebar();
   showLoginScreen();
+  try {
+    await pending;
+  } catch (err) {
+    console.warn('Server logout skipped:', err);
+  }
 }
 
 /* ==============================================================
@@ -6823,6 +6851,7 @@ function showLoginScreen() {
   const passwordInput = document.getElementById('login-password');
   const errorBox = document.getElementById('login-error');
   if (passwordInput) passwordInput.value = '';
+  document.getElementById('login-remember-device').checked=false;
   setLoginPasswordVisible(false);
   if (errorBox) errorBox.textContent = '';
   setTimeout(() => passwordInput && passwordInput.focus(), 50);
@@ -6860,6 +6889,7 @@ async function handleLoginSubmit(event) {
   const button = document.getElementById('login-button');
   const errorBox = document.getElementById('login-error');
   const password = String(passwordInput.value || '').trim();
+  const rememberDevice = document.getElementById('login-remember-device').checked;
 
   errorBox.textContent = '';
   if (!password) {
@@ -6871,7 +6901,7 @@ async function handleLoginSubmit(event) {
   button.disabled = true;
   button.textContent = 'กำลังเข้าสู่ระบบ...';
   try {
-    const res = await gasCall('loginWithPassword', password);
+    const res = await gasCall('loginWithPassword', password, rememberDevice);
     if (!res || !res.success) {
       errorBox.textContent = res?.message || 'รหัสผ่านไม่ถูกต้อง';
       passwordInput.focus();
@@ -6887,8 +6917,8 @@ async function handleLoginSubmit(event) {
     APP.currentUser = res.user;
     APP.authToken = String(res.authToken || '');
     APP.authFailureHandled = false;
-    sessionStorage.setItem('vehicleBookingUser', JSON.stringify(APP.currentUser));
-    sessionStorage.setItem('vehicleBookingAuthToken', APP.authToken);
+    storeTabSession();
+    setRememberDevice(rememberDevice);
     await openAppHome();
   } catch (err) {
     errorBox.textContent = err.message || 'ไม่สามารถเข้าสู่ระบบได้';
@@ -6901,36 +6931,39 @@ async function handleLoginSubmit(event) {
 async function loadCurrentUser() {
   const savedUser = sessionStorage.getItem('vehicleBookingUser');
   const savedToken = sessionStorage.getItem('vehicleBookingAuthToken');
-  if (savedUser && savedToken) {
-    try {
-      const parsedUser = JSON.parse(savedUser);
-      APP.currentUser = parsedUser && ['Admin','User','Guest'].includes(parsedUser.role)
-        ? parsedUser
-        : null;
-      APP.authToken = APP.currentUser ? String(savedToken) : '';
-      if (APP.currentUser && APP.authToken) {
-        const sessionResult = await gasCall('getSessionUser');
-        if (!sessionResult || !sessionResult.success || sessionResult.apiVersion !== CLIENT_API_VERSION) {
-          throw new Error('หน้าเว็บและ Apps Script เป็นคนละเวอร์ชัน กรุณาเข้าสู่ระบบใหม่');
-        }
-        acceptSessionData(sessionResult.initial);
-        APP.currentUser = sessionResult.user;
-      }
-    } catch (err) {
-      APP.currentUser = null;
-      APP.authToken = '';
-    }
-    if (!APP.currentUser) {
-      clearStoredAuthSession();
-    }
-  }
-
-  if (!APP.currentUser) {
+  const action=savedUser&&savedToken?'getSessionUser':remembersDevice()?'resumeSession':'';
+  if(!action){
     showLoginScreen();
     return false;
   }
-
-  return true;
+  const button=document.getElementById('login-button');
+  button.disabled=true;
+  try {
+    APP.authToken=action==='getSessionUser'?savedToken:'';
+    const result=await gasCall(action);
+    const token=action==='resumeSession'?result?.authToken:savedToken;
+    if(!result?.success||!token||result.apiVersion!==CLIENT_API_VERSION||
+        !['Admin','User','Guest'].includes(result.user?.role)){
+      throw Error('เซสชันไม่ถูกต้อง กรุณาเข้าสู่ระบบใหม่');
+    }
+    acceptSessionData(result.initial);
+    APP.currentUser=result.user;
+    APP.authToken=token;
+    storeTabSession();
+    return true;
+  } catch(error) {
+    const invalid=[401,403].includes(error.status)||isAuthSessionError(error);
+    clearStoredAuthSession({forgetDevice:invalid});
+    showLoginScreen();
+    if(action==='resumeSession'){
+      document.getElementById('login-error').textContent=invalid
+        ?'หมดเวลาการจดจำ หรือเบราว์เซอร์ไม่อนุญาตคุกกี้ กรุณาเข้าสู่ระบบอีกครั้ง'
+        :'ยังเชื่อมต่อระบบไม่ได้ กรุณาลองโหลดหน้าใหม่';
+    }
+    return false;
+  } finally {
+    button.disabled=false;
+  }
 }
 
 function applyCurrentUser() {

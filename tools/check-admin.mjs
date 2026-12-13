@@ -124,6 +124,38 @@ assert.equal(await run(guestLogin.authToken,'getSessionUser'),403);
 assert.equal((await login(guestPassword)).success,false);
 assert.equal(legacyCalls,beforeLegacyCalls);
 
+// Remembered sessions retain the existing server expiry and accept cookies only for resuming.
+d.exec('DELETE FROM login_limits');
+const sessionRequest=(fn,args=[],authToken='',cookie='',origin='https://cpdkhonkaen.github.io')=>
+  worker.fetch(new Request('https://test.invalid/api',{
+    method:'POST',headers:{Origin:origin,Cookie:cookie},body:JSON.stringify({fn,args,authToken})
+  }),env);
+const optedIn=await sessionRequest('loginWithPassword',[passwords[0],true]);
+assert.equal(optedIn.status,200);
+const setCookie=optedIn.headers.get('Set-Cookie');
+assert.match(setCookie,/^__Host-car-booking-session=cb3\.[a-f0-9-]+;/);
+assert.match(setCookie,/Max-Age=43[12]\d\d; Secure; HttpOnly; SameSite=None; Partitioned/);
+assert.equal(optedIn.headers.get('Access-Control-Allow-Credentials'),'true');
+const remembered=setCookie.split(';')[0];
+const rememberedAuth=(await optedIn.json()).result.authToken;
+assert.equal((await sessionRequest('resumeSession',[],rememberedAuth)).status,401);
+assert.equal((await sessionRequest('resumeSession',[],'',remembered,'https://other.example')).status,403);
+assert.equal((await sessionRequest('adminAccounts',[],'',remembered)).status,401);
+const resumed=await sessionRequest('resumeSession',[],'',remembered);
+assert.equal(resumed.status,200);
+assert.equal(resumed.headers.get('Set-Cookie'),null);
+assert.equal((await resumed.json()).result.authToken,rememberedAuth);
+const logout=await sessionRequest('logoutSession',[],rememberedAuth,remembered);
+assert.match(logout.headers.get('Set-Cookie'),/Max-Age=0/);
+assert.equal((await sessionRequest('resumeSession',[],'',remembered)).status,403);
+const tabOnly=await sessionRequest('loginWithPassword',[passwords[2],false]);
+assert.match(tabOnly.headers.get('Set-Cookie'),/Max-Age=0/);
+const expires=await sessionRequest('loginWithPassword',[passwords[2],true]);
+const cookieToExpire=expires.headers.get('Set-Cookie').split(';')[0];
+const {digest}=await import('../cloudflare/staging-bridge/accounts.mjs');
+d.prepare('UPDATE app_sessions SET expires=? WHERE digest=?').run(0,await digest((await expires.json()).result.authToken));
+assert.equal((await sessionRequest('resumeSession',[],'',cookieToExpire)).status,403);
+
 env.MAIL_URL=env.GAS_URL;
 let checks=0;
 globalThis.fetch=async(url,opts)=>{
