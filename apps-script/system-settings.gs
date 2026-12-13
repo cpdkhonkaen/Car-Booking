@@ -32,7 +32,11 @@ function doPost(e) {
     const r = JSON.parse(packet.data);
     if (!Number.isSafeInteger(r.ts) || Math.abs(Date.now()-r.ts)>120000 || !_d1Mode_()) throw Error();
     if (r.action === 'scheduledExpiry' && CAR_BOOKING_DEPLOYMENT === 'production') {
-      const result = _withScriptLock_(function(){return _notifyAdminExpiryAlerts_({force:false});});
+      const result = _withScriptLock_(function(){
+        const result = _notifyAdminExpiryAlerts_({force:false});
+        if (result.success) SCRIPT_PROPERTIES.setProperty('EXPIRY_CRON_DAY', Utilities.formatDate(new Date(), TIMEZONE, 'yyyyMMdd'));
+        return result;
+      });
       return _systemSettingsResponse_({ok:!!result.success});
     }
     if (['readSystemSettings','saveSystemNotifications'].includes(r.action)) {
