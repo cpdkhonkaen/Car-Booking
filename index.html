@@ -1226,8 +1226,6 @@
     }
 
     .admin-status-select {
-      width: 150px;
-      min-width: 150px;
       min-height: 38px;
       border-radius: 999px;
       font-size: 13.5px !important;
@@ -1288,17 +1286,6 @@
       color: #5b21b6;
     }
 
-    .admin-booker-col {
-      min-width: 210px;
-      width: 14%;
-    }
-
-    .admin-use-date-col {
-      min-width: 150px;
-      width: 10.5%;
-      white-space: nowrap;
-    }
-
     .admin-booker-phone {
       display: inline-flex;
       align-items: center;
@@ -1307,26 +1294,6 @@
       color: #0d47a1;
       font-size: 13.5px;
       font-weight: 800;
-    }
-
-    .admin-purpose-col {
-      min-width: 340px;
-      width: 25.5%;
-    }
-
-    .admin-passenger-col {
-      min-width: 120px;
-      width: 8%;
-    }
-
-    .admin-driver-col {
-      min-width: 210px;
-      width: 15%;
-    }
-
-    .admin-status-col {
-      min-width: 190px;
-      width: 13%;
     }
 
     .admin-purpose-place-lines .admin-place-line {
@@ -1579,7 +1546,6 @@
     }
 
     .admin-driver-vehicle-cell {
-      min-width: 150px;
       font-size: 12.5px;
       line-height: 1.35;
     }
@@ -1592,6 +1558,58 @@
     .admin-driver-vehicle-cell .form-select-sm {
       font-size: 12px !important;
       line-height: 1.25;
+    }
+
+    @media (min-width: 769px) {
+      #page-admin .mobile-table-wrap { container-type: inline-size; }
+      .admin-bookings-table { table-layout: fixed; }
+      .admin-bookings-table thead th,
+      .admin-bookings-table tbody td {
+        min-width: 0;
+        white-space: normal;
+        overflow-wrap: anywhere;
+        padding-inline: clamp(4px, 0.65cqw, 12px);
+      }
+      .admin-bookings-table th:first-child { width: 5.5%; }
+      .admin-bookings-table th:nth-child(2) { width: 7%; }
+      .admin-bookings-table th.admin-booker-col { width: 14%; }
+      .admin-bookings-table th.admin-use-date-col { width: 13%; }
+      .admin-bookings-table th.admin-purpose-col { width: 19%; }
+      .admin-bookings-table th.admin-passenger-col { width: 11.5%; }
+      .admin-bookings-table th.admin-driver-col { width: 16%; }
+      .admin-bookings-table th.admin-status-col { width: 14%; }
+      .admin-bookings-table .form-select-sm {
+        width: 100%;
+        min-width: 0;
+        padding-inline: 6px 22px;
+        background-position: right 5px center;
+      }
+      .admin-bookings-table .admin-booker-phone { max-width: 100%; }
+      .admin-bookings-table .admin-status-col > div { max-width: 175px; margin: auto; }
+      .admin-bookings-table .admin-status-select { max-width: 150px; }
+      @container (max-width: 1050px) {
+        .admin-bookings-table .admin-status-select { font-size: 12px !important; }
+        .admin-bookings-table .admin-use-date-col { font-size: 13px; }
+      }
+      @container (max-width: 850px) {
+        .admin-bookings-table thead { display: none; }
+        .admin-bookings-table tbody tr {
+          display: grid;
+          grid-template-columns: 1fr 1.3fr 2fr 2fr;
+        }
+        .admin-bookings-table tbody td[data-label]::before {
+          content: attr(data-label);
+          display: block;
+          margin-bottom: 5px;
+          font-size: 12px;
+          font-weight: 700;
+        }
+        .admin-bookings-table tbody td:nth-child(5) { grid-column: span 2; }
+        .admin-bookings-table tbody td:nth-child(6) { grid-column: 1 / span 2; grid-row: 3; }
+        .admin-bookings-table tbody td:nth-child(7) { grid-area: 2 / 3 / 4 / 4; }
+        .admin-bookings-table tbody td:nth-child(8) { grid-area: 2 / 4 / 4 / 5; }
+        .admin-bookings-table tbody td[colspan] { grid-column: 1 / -1; }
+      }
     }
 
     /* ============================================================
@@ -4663,7 +4681,7 @@
             </tr>
           </thead>
           <tbody id="admin-bookings-body">
-            <tr><td colspan="9" style="text-align:center; color:#aaa; padding:30px;">กำลังโหลด...</td></tr>
+            <tr><td colspan="8" style="text-align:center; color:#aaa; padding:30px;">กำลังโหลด...</td></tr>
           </tbody>
         </table>
       </div>
@@ -7678,7 +7696,7 @@ function renderAdminVehicleTypeSelect(b) {
     .join('');
 
   return `
-    <select class="form-select form-select-sm" id="admin-vehicle-type-${b.ID}" onchange="updateAdminDriverOptions('${b.ID}')" style="width:132px;min-width:132px;font-size:12px;padding-left:8px;padding-right:24px;margin:4px auto 0;">
+    <select class="form-select form-select-sm" id="admin-vehicle-type-${b.ID}" onchange="updateAdminDriverOptions('${b.ID}')" style="margin:4px auto 0;">
       ${options}
     </select>`;
 }
@@ -7698,7 +7716,7 @@ function renderAdminVehicleSelect(b) {
     .join('');
 
   return `
-    <select class="form-select form-select-sm" id="admin-plate-${b.ID}" style="width:138px;min-width:138px;font-size:12px;padding-left:8px;padding-right:24px;" ${b['คนขับ'] ? '' : 'disabled'}>
+    <select class="form-select form-select-sm" id="admin-plate-${b.ID}" ${b['คนขับ'] ? '' : 'disabled'}>
       <option value="">-- เลือกทะเบียนรถ --</option>
       ${options}
     </select>`;
@@ -7723,7 +7741,7 @@ function renderAdminDriverSelect(b) {
     .join('');
 
   return `
-    <select class="form-select form-select-sm" id="admin-driver-${b.ID}" onchange="updateAdminVehicleOptions('${b.ID}')" style="width:150px;min-width:150px;font-size:12px;padding-left:8px;padding-right:24px;">
+    <select class="form-select form-select-sm" id="admin-driver-${b.ID}" onchange="updateAdminVehicleOptions('${b.ID}')">
       <option value="">-- เลือกคนขับ --</option>
       ${options}
     </select>`;
@@ -7849,7 +7867,7 @@ function renderAdminStatusControl(b) {
     .map(status => `<option class="${adminStatusOptionClass(status)}" value="${status}" ${b['สถานะ'] === status ? 'selected' : ''}>${status}</option>`)
     .join('');
   return `
-    <div style="display:flex;flex-direction:column;align-items:center;gap:6px;min-width:150px;">
+    <div style="display:flex;flex-direction:column;align-items:center;gap:6px;min-width:0;width:100%;">
       <select class="form-select form-select-sm admin-status-select ${adminStatusControlClass(b['สถานะ'])}" onchange="changeBookingStatus('${b.ID}', this.value)">
         ${options}
       </select>
