@@ -1,5 +1,6 @@
 *.sql
 !cloudflare/booking.sql
+!cloudflare/admin.sql
 .env*
 .dev.vars*
 .wrangler/

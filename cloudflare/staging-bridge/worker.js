@@ -1,4 +1,7 @@
 import { api, legacy } from './api.mjs';
+import { meter } from './usage.mjs';
+import { config } from './accounts.mjs';
+import { officeMail } from './mail.mjs';
 
 const table = '(?:bookings|vehicles|drivers)';
 const column = '"[\\p{L}\\p{M}\\p{N} _]+"';
@@ -36,11 +39,23 @@ async function matchesSecret(header, secret) {
 export default {
   async scheduled(event, env) {
     if (env.ENABLE_EXPIRY !== '1' || event.cron !== '0 1 * * *') return;
-    const status = await legacy(env, {action:'scheduledExpiry'});
+    await env.DB.batch(['app_sessions','login_limits','mail_jobs'].map(t=>env.DB.prepare('DELETE FROM '+t+' WHERE expires<?').bind(Date.now())));
+    const status = await legacy(env, {action:'scheduledExpiry',options:(await config(env.DB)).notifications});
     if (!status.ok) throw Error('Expiry notification failed');
   },
-  async fetch(request, env) {
-    if (new URL(request.url).pathname === '/api') return api(request, env);
+  async fetch(request, env,ctx) {
+    const stats=ctx&&meter(env.DB,ctx);
+    try{return await handle(request,stats?{...env,DB:stats.DB}:env,ctx)}
+    finally{stats?.flush()}
+  }
+};
+async function handle(request,env,ctx){
+    const path=new URL(request.url).pathname;
+    if(request.method==='POST'&&env.MAIL_URL&&(path==='/mail'||path==='/mail/claim')){
+      if(path==='/mail'&&!await matchesSecret(request.headers.get('Authorization')||'',env.STAGING_BRIDGE_KEY))return json({ok:false},403);
+      return officeMail(request,env,path);
+    }
+    if (new URL(request.url).pathname === '/api') return api(request, env,ctx);
     if (request.method !== 'POST' || new URL(request.url).pathname !== '/query') {
       return json({ success: false }, 404);
     }
@@ -71,5 +86,4 @@ export default {
     } catch (error) {
       return json({ success: false }, error instanceof TypeError || error instanceof SyntaxError ? 400 : 500);
     }
-  }
-};
+}

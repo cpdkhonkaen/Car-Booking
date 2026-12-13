@@ -1,0 +1,11 @@
+CREATE TABLE IF NOT EXISTS app_config (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS app_sessions (digest TEXT PRIMARY KEY, profile TEXT NOT NULL, expires INTEGER NOT NULL, version TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS session_expiry ON app_sessions(expires);
+CREATE TABLE IF NOT EXISTS login_limits (bucket TEXT PRIMARY KEY, attempts INTEGER NOT NULL, expires INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS app_usage (day INTEGER PRIMARY KEY, started INTEGER, requests INTEGER, reads INTEGER, writes INTEGER);
+CREATE TABLE IF NOT EXISTS mail_jobs (digest TEXT PRIMARY KEY, message TEXT NOT NULL, expires INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS fleet_sequence (kind TEXT PRIMARY KEY, number INTEGER NOT NULL);
+INSERT OR IGNORE INTO fleet_sequence SELECT 'vehicles',coalesce(max(cast(substr(ID,2) as integer)),0) FROM vehicles;
+INSERT OR IGNORE INTO fleet_sequence SELECT 'drivers',coalesce(max(cast(substr(ID,2) as integer)),0) FROM drivers;
+CREATE INDEX IF NOT EXISTS fleet_driver_id ON drivers(ID);
+CREATE INDEX IF NOT EXISTS fleet_vehicle_id ON vehicles(ID);

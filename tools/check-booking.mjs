@@ -40,6 +40,7 @@ insert.run(4,4,'A',serial,serial,10/24,0.5,approved,'D','');
 assert.throws(()=>db.exec("UPDATE bookings SET เวลาออก='09:59' WHERE source_row=4"),/conflict/);
 insert.run(5,5,'B','2027-02-01','2027-02-02','09:00','11:00',pending,'E','');
 const origin='https://cpdkhonkaen.github.io';
+db.exec("CREATE TABLE app_config(key TEXT PRIMARY KEY,value TEXT)");
 let count=0;
 const env={GAS_URL:'https://script.google.com/macros/s/test/exec',STAGING_BRIDGE_KEY:crypto.randomUUID(),DB:{
   prepare(sql){
@@ -65,7 +66,7 @@ assert.equal((await send({fn:'getBookings'})).status,401);
 assert.equal((await send({fn:'getBookings',authToken:'bad'})).status,403);
 assert.equal((await send({fn:'scheduledExpiry',authToken:'valid'})).status,400);
 assert.equal((await send({fn:'getInitialData',range:{from:'2026-01-01',to:'2027-01-01'}})).status,400);
-assert.equal(count,0);
+assert.equal(count,1);
 const range={from:'2026-12-02',to:'2026-12-03'};
 const response=await send({fn:'getSessionUser',range,authToken:'valid'});
 const {result:{initial}}=await response.json();
@@ -73,7 +74,7 @@ assert.equal(initial.bookings.length,3);
 assert.equal(initial.bookings[0].เวลาออก,'10:00');
 assert.equal(initial.badge.actions,2);
 assert.equal(initial.bookings[0].source_row,undefined);
-assert.equal(count,4);
+assert.equal(count,6);
 db.close();
 rmSync(file);rmSync(dir,{recursive:true});
 const html=readFileSync('index.html','utf8');

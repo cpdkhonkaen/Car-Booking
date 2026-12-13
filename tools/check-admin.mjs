@@ -1,0 +1,83 @@
+import {DatabaseSync} from 'node:sqlite';
+import {readFileSync} from 'node:fs';
+import assert from 'node:assert/strict';
+import worker from '../cloudflare/staging-bridge/worker.js';
+import {officeMail} from '../cloudflare/staging-bridge/mail.mjs';
+const d=new DatabaseSync(':memory:');
+d.exec(readFileSync(process.argv[2],'utf8'));
+d.exec(readFileSync('cloudflare/admin.sql','utf8'));
+const DB={
+  prepare(sql){
+    const stmt=d.prepare(sql);let params=[];
+    return {bind(...args){params=args;return this},async all(){return {results:stmt.all(...params),meta:{rows_read:1,size_after:1024}}},async first(){return stmt.get(...params)},async run(){return stmt.run(...params)}};
+  },
+  async batch(tasks){d.exec('BEGIN');try{const out=await Promise.all(tasks.map(q=>q.all()));d.exec('COMMIT');return out}catch(e){d.exec('ROLLBACK');throw e}}
+};
+const env={DB,STAGING_BRIDGE_KEY:crypto.randomUUID(),GAS_URL:'https://script.google.com/macros/s/test/exec'};
+const old=crypto.randomUUID(),next=crypto.randomUUID(),basic=crypto.randomUUID();
+globalThis.fetch=async(url,opts)=>{
+  const body=JSON.parse(JSON.parse(opts.body).data);
+  assert.equal(body.action,'verifyLogin');
+  const role=body.args[0]===old?'Admin':body.args[0]===basic?'User':null;
+  return Response.json({ok:true,d1:true,result:{success:!!role,user:role?{email:'',role,name:role}:null}});
+};
+const run=async(authToken,fn,...args)=>{
+  const jobs=[];
+  const r=await worker.fetch(new Request('https://test.invalid/api',{method:'POST',headers:{Origin:'https://cpdkhonkaen.github.io'},body:JSON.stringify({fn,authToken,args})}),env,{waitUntil(x){jobs.push(x)}});
+  await Promise.all(jobs);
+  const json=await r.json();
+  assert.notEqual(r.status,502,fn);
+  return json.ok?json.result:r.status;
+};
+const login=pass=>run('','loginWithPassword',pass);
+const a=(await login(old)).authToken,u=(await login(basic)).authToken;
+for(const fn of ['adminAccounts','cloudUsage','changePassword','saveVehicle','deleteVehicle','saveDriver','updateDriverLeave','saveSystemNotifications'])assert.equal(await run(u,fn),403);
+assert.ok((await run(a,'adminAccounts')).length>=3);
+assert.equal((await run(a,'changePassword','Admin|',basic,next)).success,false);
+assert.equal((await run(a,'changePassword','Admin|',old,next)).success,true);
+assert.equal(await run(a,'getSessionUser'),403);
+assert.equal((await login(old)).success,false);
+const token=(await login(next)).authToken;
+assert.ok(token);
+const admin=(...args)=>run(token,...args);
+assert.ok((await admin('cloudUsage')).requests>0);
+assert.equal(await admin('saveSystemNotifications',{}),400);
+assert.ok((await admin('saveSystemNotifications',{newBooking:true,cancelRequest:false,editTimeRequest:true,expiry:false,driverLeave:true})).success);
+const vehicle={type:'ทดสอบ',plate:'TEST',seats:4};
+const v=await admin('saveVehicle',vehicle);
+assert.ok(v.id);
+assert.ok((await admin('updateVehicle',v.id,{...vehicle,status:'ซ่อมบำรุง'})).success);
+assert.ok((await admin('deleteVehicle',v.id)).success);
+const driver={name:'Test',vehiclePlates:['TEST']};
+const x=await admin('saveDriver',driver);
+assert.ok(x.id);
+assert.ok((await admin('updateDriverStatus',x.id,'ลา')).success);
+assert.ok((await admin('updateDriverLeave',x.id,'2030-01-01..2030-01-02')).success);
+assert.ok((await admin('updateDriver',x.id,driver)).success);
+assert.equal(d.prepare('SELECT วันลา FROM drivers WHERE ID=?').get(x.id).วันลา,'2030-01-01..2030-01-02');
+assert.ok((await admin('deleteDriver',x.id)).success);
+const {fleet}=await import('../cloudflare/staging-bridge/fleet.mjs');
+const b=d.prepare("SELECT b.ID,s.driver,substr(s.begins,1,10) day FROM booking_slots s JOIN bookings b USING(source_row) JOIN drivers d ON s.driver=d.ID WHERE s.begins IS NOT NULL LIMIT 1").get();
+let notified=false;
+await fleet(DB,'updateDriverLeave',[b.driver,b.day],async(_,rows)=>{notified=rows.some(r=>r.ID===b.ID)});
+assert.ok(notified);
+assert.equal(d.prepare('SELECT สถานะ FROM bookings WHERE ID=?').get(b.ID).สถานะ,'รออนุมัติ');
+assert.ok((await admin('logoutSession')).success);
+assert.equal(await admin('getSessionUser'),403);
+env.MAIL_URL=env.GAS_URL;
+let checks=0;
+globalThis.fetch=async(url,opts)=>{
+  if(url===env.MAIL_URL){
+    const ticket=JSON.parse(opts.body).mailTicket;
+    const claim=body=>officeMail(new Request('https://test.invalid',{method:'POST',body}),env,'/mail/claim');
+    assert.equal((await claim(ticket+'0')).status,403);
+    assert.ok((await (await claim(ticket)).json()).probe);
+    assert.equal((await claim(ticket)).status,403);
+    checks++;
+    return Response.redirect('https://script.googleusercontent.com/mock');
+  }
+  return Response.json({ok:true});
+};
+assert.equal((await officeMail(new Request('https://test.invalid',{method:'POST',body:'{"probe":true}'}),env,'/mail')).status,200);
+assert.equal(checks,1);
+console.log('Admin isolation, password rotation, revocation, usage, notifications, fleet CRUD, leave conflicts and single-use mail passed');

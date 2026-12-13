@@ -1,0 +1,97 @@
+const enc=new TextEncoder();
+const hex=b=>Array.from(new Uint8Array(b),v=>v.toString(16).padStart(2,'0')).join('');
+export const digest=s=>crypto.subtle.digest('SHA-256',enc.encode(s)).then(hex);
+const keyOf=u=>u.role+'|'+String(u.email||'').trim().toLowerCase();
+const failed={success:false,message:'รหัสผ่านไม่ถูกต้อง'};
+const valid=u=>['Admin','User'].includes(u?.role);
+async function keyed(env,text){
+  const key=await crypto.subtle.importKey('raw',enc.encode(env.STAGING_BRIDGE_KEY),{name:'HMAC',hash:'SHA-256'},false,['sign']);
+  return hex(await crypto.subtle.sign('HMAC',key,enc.encode('account-v1:'+text)));
+}
+async function verifier(env,password,salt){
+  const material=await crypto.subtle.importKey('raw',enc.encode(await keyed(env,'password:'+password)),'PBKDF2',false,['deriveBits']);
+  return hex(await crypto.subtle.deriveBits({name:'PBKDF2',salt:enc.encode(salt),iterations:100000,hash:'SHA-256'},material,256));
+}
+function equal(a,b){
+  let d=a.length^b.length;
+  for(let i=0;i<a.length;i++)d|=a.charCodeAt(i)^b.charCodeAt(i);
+  return d===0;
+}
+export async function config(db){
+  return Object.fromEntries((await db.prepare('SELECT key,value FROM app_config').all()).results.map(x=>[x.key,JSON.parse(x.value)]));
+}
+export async function accounts(db,user){
+  const all=[{name:'ผู้ดูแลระบบ',email:'',role:'Admin'},{name:'ผู้ใช้งาน',email:'',role:'User'},user];
+  const rows=await db.prepare('SELECT Email,Role,ชื่อ FROM users').all();
+  for(const r of rows.results)if(r.Email)all.push({name:r.ชื่อ||r.Email,email:r.Email,role:String(r.Role).toLowerCase()==='admin'?'Admin':'User'});
+  return Array.from(new Map(all.map(u=>[keyOf(u),u])).values());
+}
+export async function auth(env,request,cfg,legacy,fn,args,token){
+  const db=env.DB, now=Date.now(), entries=cfg.credentials||[];
+  const call=async(action,args=[],authToken)=>legacy(env,{action,args,authToken});
+  const lookup=u=>entries.find(e=>keyOf(e.user)===keyOf(u));
+  const limit=async()=>{
+    const bucket=await keyed(env,'limit:'+request.headers.get('CF-Connecting-IP')+':'+Math.floor(now/300000));
+    const row=await db.prepare('INSERT INTO login_limits VALUES (?,1,?) ON CONFLICT(bucket) DO UPDATE SET attempts=attempts+1 WHERE attempts<15 RETURNING attempts').bind(bucket,now+300000).first();
+    if(!row)throw new RangeError('กรุณารอ 5 นาทีแล้วลองอีกครั้ง');
+  };
+  async function check(value,legacyOnly=false){
+    if(typeof value!=='string'||!value.trim()||value.length>256)return;
+    const password=value.trim();
+    if(entries.length&&!legacyOnly){
+      const tag=await keyed(env,'lookup:'+password);
+      const entry=entries.find(e=>equal(e.tag,tag));
+      if(entry)return equal(entry.hash,await verifier(env,password,entry.version))?entry.user:null;
+    }
+    const p=await call('verifyLogin',[password]);
+    if(!p.ok||!p.d1)throw Error();
+    if(!p.result?.success||!valid(p.result.user))return;
+    if(legacyOnly||!lookup(p.result.user))return p.result.user;
+  }
+  if(fn==='loginWithPassword'){
+    await limit();
+    const user=await check(args[0]);
+    if(!user)return {result:failed};
+    const authToken='cb3.'+crypto.randomUUID()+crypto.randomUUID(), expiresAt=now+43200000;
+    await db.prepare('INSERT INTO app_sessions VALUES(?,?,?,?)').bind(await digest(authToken),JSON.stringify(user),expiresAt,lookup(user)?.version||'').run();
+    return {result:{success:true,user,authToken,expiresAt,apiVersion:'2026-07-12-auth-v2'}};
+  }
+  let user;
+  if(token.startsWith('cb3.')){
+    const hash=await digest(token);
+    if(fn==='logoutSession'){
+      await db.prepare('DELETE FROM app_sessions WHERE digest=?').bind(hash).run();
+      return {result:{success:true}};
+    }
+    const row=await db.prepare('SELECT profile,version FROM app_sessions WHERE digest=? AND expires>?').bind(hash,now).first();
+    if(row){
+      const profile=JSON.parse(row.profile);
+      if((lookup(profile)?.version||'')===row.version)user=profile;
+    }
+  }else{
+    const p=await call(fn==='logoutSession'?fn:'getSessionUser',[],token);
+    if(fn==='logoutSession')return {result:{success:true}};
+    if(p.ok&&p.d1&&p.result?.success&&valid(p.result.user)&&!lookup(p.result.user))user=p.result.user;
+  }
+  if(!valid(user))return {};
+  if(fn==='changePassword'&&user.role==='Admin'){
+    await limit();
+    const [id,current,next]=args;
+    const target=(await accounts(db,user)).find(u=>keyOf(u)===id);
+    const bad=message=>({result:{success:false,message}});
+    if(!target||typeof next!=='string'||next!==next.trim()||next.length<15||next.length>128)return bad('ใช้รหัส 15–128 ตัวอักษร ไม่มีช่องว่างหัวท้าย');
+    const who=await check(current);
+    if(!who||keyOf(who)!==keyOf(user))return bad('รหัสผู้ดูแลปัจจุบันไม่ถูกต้อง');
+    const tag=await keyed(env,'lookup:'+next);
+    if(entries.some(e=>equal(e.tag,tag))||await check(next,true))return bad('กรุณาเลือกรหัสอื่น');
+    const version=crypto.randomUUID(),hash=await verifier(env,next,version);
+    const value=JSON.stringify([...entries.filter(e=>keyOf(e.user)!==id),{user:target,version,tag,hash}]);
+    const row=await db.prepare("INSERT INTO app_config VALUES('credentials',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE value=? RETURNING key").bind(value,JSON.stringify(entries)).first();
+    return row?{result:{success:true,self:id===keyOf(user)}}:bad('ข้อมูลเปลี่ยนแปลง กรุณาโหลดใหม่');
+  }
+  return {user};
+}
+export async function accountLabels(db,user,cfg){
+  return (await accounts(db,user)).map(u=>({id:keyOf(u),name:u.name,role:u.role,email:u.email,
+    managed:!!cfg.credentials?.some(e=>keyOf(e.user)===keyOf(u)),self:keyOf(u)===keyOf(user)}));
+}

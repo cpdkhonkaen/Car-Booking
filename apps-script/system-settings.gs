@@ -1,3 +1,12 @@
+function _officeMail_(message) {
+  const prefix = 'CAR_BOOKING_D1_PRODUCTION_BRIDGE_';
+  const url = SCRIPT_PROPERTIES.getProperty(prefix+'URL');
+  if (CAR_BOOKING_DEPLOYMENT !== 'production' || url !== 'https://car-booking-production-bridge.cpd-khonkaen-car-booking.workers.dev/query') return MailApp.sendEmail(message);
+  const response = UrlFetchApp.fetch(url.replace('/query','/mail'),{method:'post',followRedirects:false,muteHttpExceptions:true,headers:{Authorization:'Bearer '+SCRIPT_PROPERTIES.getProperty(prefix+'KEY')},payload:JSON.stringify(message)});
+  if (response.getResponseCode() === 404) return MailApp.sendEmail(message);
+  if (response.getResponseCode() !== 200) throw Error('Office mail unavailable');
+}
+
 const SYSTEM_SETTINGS_PROPERTY = 'CAR_BOOKING_SYSTEM_SETTINGS_V1';
 const SYSTEM_LINE_OPTIONS = ['newBooking', 'cancelRequest', 'editTimeRequest', 'expiry', 'driverLeave'];
 
@@ -25,12 +34,48 @@ function doPost(e) {
     const raw = e.postData.contents;
     if (raw.length > 140000) throw Error();
     const packet = JSON.parse(raw);
+    if (CAR_BOOKING_DEPLOYMENT === 'staging' && typeof packet.mailTicket === 'string' && /^[a-f0-9]{64}\.[a-f0-9]{64}$/.test(packet.mailTicket)) {
+      const reply = UrlFetchApp.fetch('https://car-booking-production-bridge.cpd-khonkaen-car-booking.workers.dev/mail/claim', {method:'post',payload:packet.mailTicket,followRedirects:false,muteHttpExceptions:true});
+      if (reply.getResponseCode() !== 200) throw Error();
+      const job = JSON.parse(reply.getContentText());
+      if (job.probe === true) return _systemSettingsResponse_({ok:MailApp.getRemainingDailyQuota()>0});
+      if (!job.to || !job.subject || !job.body || /[,;\r\n]/.test(job.to)) throw Error();
+      MailApp.sendEmail({to:job.to,subject:job.subject,body:job.body,name:'ระบบจองรถราชการ สำนักงานสหกรณ์จังหวัดขอนแก่น'});
+      return _systemSettingsResponse_({ok:true});
+    }
     const key = SCRIPT_PROPERTIES.getProperty('CAR_BOOKING_D1_' + CAR_BOOKING_DEPLOYMENT.toUpperCase() + '_BRIDGE_KEY');
     if (!key || key.length < 32 || typeof packet.data !== 'string') throw Error();
     const sig = Utilities.base64Encode(Utilities.computeHmacSha256Signature('booking-v1:' + packet.data, key, Utilities.Charset.UTF_8));
     if (sig !== packet.sig) throw Error();
     const r = JSON.parse(packet.data);
     if (!Number.isSafeInteger(r.ts) || Math.abs(Date.now()-r.ts)>120000 || !_d1Mode_()) throw Error();
+    if (r.options) _systemLineSettings_ = function(){ return r.options; };
+    if (r.cloudUser || r.action === 'scheduledExpiry') d1CacheRevision = r.nonce;
+    if (r.action === 'cloudHealth') return _systemSettingsResponse_({ok:true,cloud:1});
+    if (r.action === 'verifyLogin') {
+      const login = loginWithPassword(r.args[0]);
+      if (login.success) logoutSession(login.authToken);
+      return _systemSettingsResponse_({ok:true,d1:true,result:{success:login.success,user:login.user}});
+    }
+    if (r.cloudUser) {
+      if (!['Admin','User'].includes(r.cloudUser.role)) throw Error();
+      if (r.action === 'leaveEffects' && r.cloudUser.role === 'Admin') {
+        r.bookings.forEach(_deleteBookingCalendarEvent_);
+        _notifyAdminDriverLeaveConflict_(r.driver,r.bookings,r.periods);
+        return _systemSettingsResponse_({ok:true});
+      }
+      if (r.action === 'readSystemSettings' && r.cloudUser.role === 'Admin') {
+        const line = _lineAdminConfig_();
+        let calendarAccessible = false;
+        try { calendarAccessible = Boolean(_bookingCalendar_()); } catch (err) {}
+        return _systemSettingsResponse_({ok:true,notifications:_systemLineSettings_(),lineConfigured:Boolean(line.token && line.targetId),calendarAccessible:calendarAccessible});
+      }
+      const session = _createAuthSession_(r.cloudUser);
+      try {
+        const result = _invokePublicApi_(r.action,r.args,session.token);
+        return _systemSettingsResponse_({ok:true,result:result,d1:true});
+      } finally { logoutSession(session.token); }
+    }
     if (r.action === 'scheduledExpiry' && CAR_BOOKING_DEPLOYMENT === 'production') {
       const result = _withScriptLock_(function(){
         const result = _notifyAdminExpiryAlerts_({force:false});

@@ -1,6 +1,9 @@
+import {auth,config,accountLabels} from './accounts.mjs';
+import {fleet,fleetAction} from './fleet.mjs';
+import {usage} from './usage.mjs';
 const origin = 'https://cpdkhonkaen.github.io';
 const reads = new Set(['getInitialData','getBookings','getDrivers','getVehicles']);
-const methods = new Set([...reads,'getSessionUser','loginWithPassword','logoutSession',
+const methods = new Set([...reads,'getSessionUser','loginWithPassword','logoutSession','changePassword','cloudUsage','adminAccounts',
   'requestCancelBooking','requestEditBookingDateTime','saveBooking','printVehiclePermissionForm',
   'approveBooking','rejectBooking','changeBookingStatus','toggleVehicleRequestSentStatus',
   'applyEditBookingDateTimeRequest','clearEditBookingDateTimeRequest','assignDriver',
@@ -71,7 +74,7 @@ export async function legacy(env,body) {
   if(!response.ok || !response.headers.get('content-type')?.includes('json'))throw Error('upstream-'+response.status);
   return response.json();
 }
-export async function api(request,env){
+export async function api(request,env,ctx){
   if(request.headers.get('Origin')!==origin)return new Response(null,{status:403});
   const headers={'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Methods':'POST',
     'Access-Control-Allow-Headers':'Content-Type','Access-Control-Max-Age':'600','Vary':'Origin','Cache-Control':'no-store'};
@@ -86,7 +89,42 @@ export async function api(request,env){
         (range!==undefined&&!validRange(range)) || (fn==='getInitialData'&&!range))return reply({ok:false},400);
     if(fn!=='loginWithPassword' && (!authToken||typeof authToken!=='string'))return reply({ok:false},401);
     const read=reads.has(fn);
-    const payload=await legacy(env,{action:read?'getSessionUser':fn,args:read?[]:args,authToken});
+    if(env.BRIDGE_READ_ONLY==='1'&&fn==='changePassword')return reply({ok:false,error:'ระบบปิดปรับปรุง'},503);
+    const cfg=await config(env.DB);
+    const session=await auth(env,request,cfg,legacy,fn,args,authToken);
+    const user=session.user;
+    if(!session.result&&!user)return reply({ok:false,error:'เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่'},403);
+    const admin=user?.role==='Admin';
+    const signed=body=>legacy(env,{...body,cloudUser:user,options:cfg.notifications});
+    if(!session.result&&!read&&fn!=='getSessionUser'){
+      if(!admin&&!['requestCancelBooking','requestEditBookingDateTime','saveBooking','printVehiclePermissionForm'].includes(fn))
+        return reply({ok:false,error:'ไม่มีสิทธิ์ใช้งาน'},403);
+      if(fn==='cloudUsage')return reply({ok:true,result:await usage(env.DB)});
+      if(fn==='adminAccounts')return reply({ok:true,result:await accountLabels(env.DB,user,cfg)});
+      if(fn==='readSystemSettings'&&cfg.notifications&&cfg.integrations){
+        if(ctx)ctx.waitUntil(syncSettings(env,signed));
+        return reply({ok:true,result:{...cfg.integrations,notifications:cfg.notifications}});
+      }
+      if(fn==='readSystemSettings')return reply({ok:true,result:await syncSettings(env,signed)});
+      if(env.BRIDGE_READ_ONLY==='1'&&fn!=='readSystemSettings')return reply({ok:false,error:'ระบบปิดปรับปรุง'},503);
+      if(fleetAction(fn)){
+        const result=await fleet(env.DB,fn,args,async(driver,rows,periods)=>{
+          const task=signed({action:'leaveEffects',driver,bookings:rows.map(display),periods}).then(r=>{if(!r.ok)throw Error('Calendar')});
+          if(ctx)ctx.waitUntil(task);else await task;
+        });
+        return reply({ok:true,result});
+      }
+      if(fn==='saveSystemNotifications'){
+        const options=args[0],keys=['newBooking','cancelRequest','editTimeRequest','expiry','driverLeave'];
+        if(!options||Object.keys(options).length!==keys.length||keys.some(k=>typeof options[k]!=='boolean'))
+          return reply({ok:false,error:'การตั้งค่าไม่ครบ'},400);
+        await env.DB.prepare("INSERT OR REPLACE INTO app_config VALUES('notifications',?)").bind(JSON.stringify(options)).run();
+        return reply({ok:true,result:{notifications:options,success:true}});
+      }
+    }
+    const payload=session.result||read||fn==='getSessionUser'
+      ?{ok:true,d1:true,result:session.result||{success:true,user,apiVersion:'2026-07-12-auth-v2'}}
+      :await signed({action:fn,args});
     if(!payload.ok)return reply({ok:false,error:payload.error||payload.message},403);
     if(read || (range && ['loginWithPassword','getSessionUser'].includes(fn) && payload.result?.success)){
       const session=payload.result;
@@ -96,7 +134,19 @@ export async function api(request,env){
       return reply({ok:true,result:read?result:{...session,initial:result}});
     }
     return reply({ok:true,result:payload.result??payload});
-  }catch{
+  }catch(error){
+    if(error instanceof RangeError&&error.message.startsWith('กรุณารอ'))return reply({ok:false,error:error.message},429);
     return reply({ok:false,error:'ติดต่อระบบจองรถไม่ได้ กรุณาตรวจสอบสถานะก่อนทำรายการอีกครั้ง'},502);
   }
+}
+
+async function syncSettings(env,signed){
+  const p=await signed({action:'readSystemSettings',args:[]});
+  if(!p.ok||!p.notifications)throw Error('settings');
+  const status={lineConfigured:!!p.lineConfigured,calendarAccessible:!!p.calendarAccessible};
+  await env.DB.batch([
+    env.DB.prepare("INSERT OR IGNORE INTO app_config VALUES('notifications',?)").bind(JSON.stringify(p.notifications)),
+    env.DB.prepare("INSERT INTO app_config VALUES('integrations',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE value<>excluded.value").bind(JSON.stringify(status))
+  ]);
+  return {...status,notifications:p.notifications};
 }

@@ -13,7 +13,8 @@
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
   <script src="./install.js" defer></script>
-  <script src="./admin-settings.js" defer></script>
+  <script src="./admin-settings.js?v=20261213" defer></script>
+  <link rel="stylesheet" href="./cloud-admin.css">
 
   <!-- Google Fonts -->
   <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@300;400;500;600;700&family=IBM+Plex+Sans+Thai:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
@@ -4277,6 +4278,9 @@
       <i class="bi bi-gear nav-icon" aria-hidden="true"></i>
       <span>จัดการระบบ</span>
     </button>
+    <button type="button" class="nav-item" id="nav-cloud-usage" onclick="navigate('cloud-usage')" hidden>
+      <i class="bi bi-cloud nav-icon" aria-hidden="true"></i><span>การใช้งาน Cloudflare</span>
+    </button>
 
     <button class="nav-item" id="nav-vehicles" onclick="navigate('vehicles')">
       <i class="bi bi-truck nav-icon"></i>
@@ -4593,12 +4597,29 @@
   <!-- ===================================================
        PAGE: ADMIN PANEL
   =================================================== -->
+  <section class="page" id="page-cloud-usage">
+    <div class="usage-hero">
+      <i class="bi bi-cloud"></i>
+      <div><h4 class="fw-bold mb-1">การใช้งาน Cloudflare</h4>ตรวจโควตา Worker และ D1 ของระบบ เพื่อป้องกันการใช้งานเกินลิมิตฟรี</div>
+      <button class="btn" id="usage-refresh" onclick="loadCloudUsage()"><i class="bi bi-arrow-repeat"></i> อัปเดตข้อมูล</button>
+    </div>
+    <div id="usage-cards"></div>
+    <div class="usage-foot card">
+      <div>รีเซ็ตโควตารายวัน<b>07:00 น. เวลาไทย</b></div>
+      <div>โควตาพื้นที่ D1 ทั้งบัญชี<b>5 GB</b></div>
+      <div>อัปเดตล่าสุด<b id="usage-time">—</b></div>
+    </div>
+    <p id="usage-info" role="status" class="mt-3"></p>
+    <a href="https://dash.cloudflare.com/" target="_blank" rel="noopener noreferrer">ตรวจยอดรวมทั้งบัญชีที่ Cloudflare ↗</a>
+  </section>
   <section class="page" id="page-system-settings">
-    <div class="card" style="max-width:720px">
+    <div class="admin-panels">
+    <div class="card">
       <div class="card-header-custom"><h5>การแจ้งเตือนและการเชื่อมต่อ</h5></div>
       <div class="card-body-custom">
         <p id="system-settings-status" role="status"></p>
         <p id="system-integrations" hidden></p>
+        <button class="btn btn-outline-primary mb-3" onclick="navigate('cloud-usage')"><i class="bi bi-cloud"></i> การใช้งาน Cloudflare</button>
         <form id="system-settings-form" hidden>
           <fieldset class="mb-3">
             <legend class="fs-6">การแจ้งเตือนทาง LINE</legend>
@@ -4626,6 +4647,21 @@
           <button type="submit" class="btn btn-primary">บันทึกการตั้งค่า</button>
         </form>
       </div>
+    </div>
+    <div class="card">
+      <div class="card-header-custom"><h5><i class="bi bi-shield-lock"></i> จัดการรหัสผ่าน</h5></div>
+      <div class="card-body-custom">
+        <form id="cloud-password" method="post" autocomplete="off" hidden>
+          <label>บัญชีที่ต้องการเปลี่ยนรหัส<select class="form-select" name="account" required></select></label>
+          <label>รหัสผ่าน Admin ของคุณปัจจุบัน<input class="form-control" name="current" type="password" autocomplete="current-password" required></label>
+          <label>รหัสผ่านใหม่ 15–128 ตัวอักษร<input class="form-control" name="next" type="password" autocomplete="new-password" minlength="15" maxlength="128" required></label>
+          <label>ยืนยันรหัสผ่านใหม่<input class="form-control" name="repeat" type="password" autocomplete="new-password" required></label>
+          <p>เมื่อบันทึก บัญชีที่เลือกจะใช้รหัสใหม่บน Cloudflare และต้องเข้าสู่ระบบใหม่ทุกอุปกรณ์</p>
+          <button class="btn btn-primary" type="submit">เปลี่ยนรหัสผ่าน</button>
+        </form>
+        <p id="password-status" role="status" class="mt-2"></p>
+      </div>
+    </div>
     </div>
   </section>
 
@@ -5711,6 +5747,8 @@ function isAuthSessionError(err) {
 }
 
 function clearStoredAuthSession() {
+  document.getElementById('cloud-password')?.reset();
+  document.querySelector('#cloud-password select')?.replaceChildren();
   sessionStorage.removeItem('vehicleBookingUser');
   sessionStorage.removeItem('vehicleBookingAuthToken');
   APP.currentUser = null;
@@ -5787,6 +5825,7 @@ const PAGE_TITLES = {
   'driver-schedule': '📅 ตารางงานคนขับรถ',
   admin:       '🛡️ อนุมัติการจอง',
   'system-settings': 'จัดการระบบ',
+  'cloud-usage': 'การใช้งาน Cloudflare',
   vehicles:    '🚐 จัดการรถ',
   drivers:     '👨‍✈️ จัดการคนขับรถ',
   assign:      '🔗 มอบหมายคนขับ',
@@ -5814,7 +5853,8 @@ function activatePage(page) {
 }
 
 function navigate(page) {
-  if (page === 'system-settings' && APP.currentUser?.role !== 'Admin') return;
+  if (['system-settings','cloud-usage'].includes(page) && APP.currentUser?.role !== 'Admin') return;
+  if(page!=='system-settings')document.getElementById('cloud-password')?.reset();
   activatePage(page);
   // Load page data
   switch(page) {
@@ -5834,6 +5874,7 @@ function navigate(page) {
     case 'drivers':     loadDriversPage(); break;
     case 'assign':      loadAssignPage(); break;
     case 'system-settings': loadSystemSettings(); break;
+    case 'cloud-usage': loadCloudUsage(); break;
   }
 
   // Mobile: close sidebar
@@ -6824,6 +6865,7 @@ function applyCurrentUser() {
   const u = APP.currentUser;
   document.body.classList.toggle('mobile-nav-admin', u.role === 'Admin');
   document.getElementById('nav-system-settings').hidden = u.role !== 'Admin';
+  document.getElementById('nav-cloud-usage').hidden = u.role !== 'Admin';
   const displayName = u.name || u.email || 'ผู้ใช้งาน';
   document.getElementById('user-name-display').textContent = displayName;
   document.getElementById('user-avatar').textContent = displayName[0].toUpperCase();
