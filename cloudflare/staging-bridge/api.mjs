@@ -3,15 +3,21 @@ import {fleet,fleetAction} from './fleet.mjs';
 import {usage} from './usage.mjs';
 const origin = 'https://cpdkhonkaen.github.io';
 const reads = new Set(['getInitialData','getBookings','getDrivers','getVehicles']);
-const methods = new Set([...reads,'getSessionUser','loginWithPassword','logoutSession','changePassword','disableLegacyPasswords','cloudUsage','adminAccounts',
+const accountWrites = new Set(['changePassword','disableLegacyPasswords','createBookingAccount','deleteBookingAccount']);
+const guestMethods = new Set(['getInitialData','getSessionUser','logoutSession']);
+const methods = new Set([...reads,'getSessionUser','loginWithPassword','logoutSession','cloudUsage','adminAccounts',
+  ...accountWrites,
   'requestCancelBooking','requestEditBookingDateTime','saveBooking','printVehiclePermissionForm',
   'approveBooking','rejectBooking','changeBookingStatus','toggleVehicleRequestSentStatus',
   'applyEditBookingDateTimeRequest','clearEditBookingDateTimeRequest','assignDriver',
   'saveVehicle','updateVehicle','deleteVehicle','saveDriver','updateDriver','deleteDriver',
   'updateDriverLeave','updateDriverStatus','readSystemSettings','saveSystemNotifications']);
 
-export const rangeSql = `SELECT * FROM bookings INDEXED BY booking_window WHERE (CASE WHEN typeof(วันที่สิ้นสุด) IN ('integer','real') THEN date(วันที่สิ้นสุด+2415018.5) ELSE date(วันที่สิ้นสุด) END)>=?
- AND (CASE WHEN typeof(วันที่เริ่ม) IN ('integer','real') THEN date(วันที่เริ่ม+2415018.5) ELSE date(วันที่เริ่ม) END)<? ORDER BY source_row DESC`;
+const bookingOverlap = `(CASE WHEN typeof(วันที่สิ้นสุด) IN ('integer','real') THEN date(วันที่สิ้นสุด+2415018.5) ELSE date(วันที่สิ้นสุด) END)>=?
+ AND (CASE WHEN typeof(วันที่เริ่ม) IN ('integer','real') THEN date(วันที่เริ่ม+2415018.5) ELSE date(วันที่เริ่ม) END)<?`;
+export const rangeSql = `SELECT * FROM bookings INDEXED BY booking_window WHERE ${bookingOverlap} ORDER BY source_row DESC`;
+const guestRangeSql = `SELECT วันที่เริ่ม,วันที่สิ้นสุด,เวลาออก,เวลากลับ,สถานะ
+  FROM bookings INDEXED BY booking_window WHERE ${bookingOverlap} AND สถานะ='อนุมัติแล้ว' ORDER BY source_row DESC`;
 export const badgeSql = `SELECT
  count(*) FILTER (WHERE สถานะ='รออนุมัติ') +
  count(*) FILTER (WHERE สถานะ NOT IN ('ยกเลิกการจอง','ไม่อนุมัติ') AND trim(เหตุผลขอแก้ไขวันเวลา)<>'') AS actions,
@@ -55,6 +61,16 @@ async function data(db,fn,range) {
   const [v,d,b,badge]=await Promise.all([initial?vehicles():undefined,initial?drivers():undefined,bookings(),db.prepare(badgeSql).first()]);
   return {vehicles:v,drivers:d,bookings:b,badge,range};
 }
+async function guestCalendar(db,range) {
+  const {results}=await db.prepare(guestRangeSql).bind(range.from,range.to).all();
+  const date=value=>typeof value==='string'&&/^\d{4}-\d{2}-\d{2}(?:$|[T ])/.test(value)?value.slice(0,10):'';
+  const time=value=>typeof value==='string'&&/^\d{1,2}:\d{2}(?::\d{2})?$/.test(value)?value.split(':').slice(0,2).join(':'):'';
+  const bookings=results.map(display).map(row=>({
+    วันที่เริ่ม:date(row.วันที่เริ่ม),วันที่สิ้นสุด:date(row.วันที่สิ้นสุด),
+    เวลาออก:time(row.เวลาออก),เวลากลับ:time(row.เวลากลับ),สถานะ:'อนุมัติแล้ว'
+  })).filter(row=>row.วันที่เริ่ม&&row.เวลาออก);
+  return {vehicles:[],drivers:[],bookings,badge:{actions:0,unassigned:0},range};
+}
 export async function legacy(env,body) {
   if(!env.STAGING_BRIDGE_KEY || env.STAGING_BRIDGE_KEY.length<32 ||
     !/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(env.GAS_URL))throw Error('configuration');
@@ -89,11 +105,12 @@ export async function api(request,env,ctx){
         (range!==undefined&&!validRange(range)) || (fn==='getInitialData'&&!range))return reply({ok:false},400);
     if(fn!=='loginWithPassword' && (!authToken||typeof authToken!=='string'))return reply({ok:false},401);
     const read=reads.has(fn);
-    if(env.BRIDGE_READ_ONLY==='1'&&['changePassword','disableLegacyPasswords'].includes(fn))return reply({ok:false,error:'ระบบปิดปรับปรุง'},503);
+    if(env.BRIDGE_READ_ONLY==='1'&&accountWrites.has(fn))return reply({ok:false,error:'ระบบปิดปรับปรุง'},503);
     const cfg=await config(env.DB);
     const session=await auth(env,request,cfg,legacy,fn,args,authToken);
     const user=session.user;
     if(!session.result&&!user)return reply({ok:false,error:'เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่'},403);
+    if(user?.role==='Guest'&&!guestMethods.has(fn))return reply({ok:false,error:'Guest ดูปฏิทินการจองได้อย่างเดียว'},403);
     const admin=user?.role==='Admin';
     const signed=body=>legacy(env,{...body,cloudUser:user,options:cfg.notifications});
     if(!session.result&&!read&&fn!=='getSessionUser'){
@@ -128,9 +145,11 @@ export async function api(request,env,ctx){
     if(!payload.ok)return reply({ok:false,error:payload.error||payload.message},403);
     if(read || (range && ['loginWithPassword','getSessionUser'].includes(fn) && payload.result?.success)){
       const session=payload.result;
-      if(!session?.success || !['Admin','User'].includes(session.user?.role)||payload.d1!==true)
+      if(!session?.success || !['Admin','User','Guest'].includes(session.user?.role)||payload.d1!==true)
         return reply({ok:false,error:'ระบบยังไม่พร้อมอ่าน D1'},503);
-      const result=await data(env.DB,read && fn==='getInitialData'?'calendar':read?fn:'getInitialData',range);
+      const result=session.user.role==='Guest'
+        ?await guestCalendar(env.DB,range)
+        :await data(env.DB,read && fn==='getInitialData'?'calendar':read?fn:'getInitialData',range);
       return reply({ok:true,result:read?result:{...session,initial:result}});
     }
     return reply({ok:true,result:payload.result??payload});

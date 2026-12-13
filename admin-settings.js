@@ -61,30 +61,121 @@ const passwordForm=document.getElementById('cloud-password');
 const passwordStatus=document.getElementById('password-status');
 const legacyPasswordInfo=document.getElementById('legacy-password-info');
 const disableLegacyButton=document.getElementById('disable-legacy-passwords');
+const accountForm=document.getElementById('booking-account-form');
+const accountStatus=document.getElementById('booking-account-status');
+const accountList=document.getElementById('booking-account-list');
+const accountCreate=document.getElementById('booking-account-create');
+let accountLoad=0;
+
+function renderBookingAccounts(users){
+  accountCreate.hidden=!users.some(u=>u.cloudOnly);
+  accountList.replaceChildren();
+  for(const user of users.filter(u=>u.designated)){
+    const row=document.createElement('li');
+    const label=document.createElement('div');
+    const name=document.createElement('strong');
+    const description=document.createElement('small');
+    name.textContent=user.name;
+    description.textContent=[user.role,user.email,user.self?'บัญชีของคุณ':''].filter(Boolean).join(' · ');
+    label.append(name,description);
+    row.append(label);
+    if(user.removable){
+      const button=document.createElement('button');
+      button.type='button';
+      button.className='btn btn-sm btn-outline-danger';
+      button.textContent='ลบบัญชี';
+      button.setAttribute('aria-label','ลบบัญชี '+user.name);
+      button.addEventListener('click',()=>deleteBookingAccount(user,button));
+      row.append(button);
+    }
+    accountList.append(row);
+  }
+}
+
 async function loadAccounts(){
   const token=APP.authToken;
+  const request=++accountLoad;
   passwordForm.hidden=true;
   legacyPasswordInfo.hidden=true;
   disableLegacyButton.hidden=true;
   passwordForm.reset();
   passwordStatus.textContent='กำลังโหลดบัญชี…';
+  accountStatus.textContent='กำลังโหลดบัญชี…';
   try{
     const users=await gasCall('adminAccounts');
-    if(token!==APP.authToken)return;
+    if(token!==APP.authToken||request!==accountLoad)return;
+    renderBookingAccounts(users);
+    accountStatus.textContent='';
     const sel=passwordForm.elements.account;
     sel.replaceChildren(new Option('เลือกบัญชี',''));
     for(const u of users.filter(user=>user.designated??(user.email||user.role==='User')))sel.add(new Option(
-      [u.role,u.name,u.email||'ผู้ใช้ทั่วไป',u.managed?'Cloudflare':'ระบบเดิม',u.self?'บัญชีของคุณ':''].filter(Boolean).join(' · '),u.id));
+      [u.role,u.name,u.email,u.managed?'Cloudflare':'ระบบเดิม',u.self?'บัญชีของคุณ':''].filter(Boolean).join(' · '),u.id));
     disableLegacyButton.hidden=!users.some(u=>u.canDisableLegacy);
     legacyPasswordInfo.textContent=users.some(u=>u.cloudOnly)
-      ?'บัญชี Admin 2 บัญชีและ User 1 บัญชีใช้รหัสบน Cloudflare แล้ว'
+      ?'รหัสของบัญชีทั้งหมดในรายการจัดการผ่าน Cloudflare'
       :disableLegacyButton.hidden
         ?'เมื่อตั้งรหัสให้ครบทั้ง 3 บัญชี ให้เข้าสู่ระบบด้วยบัญชี Admin รายชื่อเพื่อปิดรหัสระบบเดิม'
         :'บัญชีทั้งสามตั้งรหัสแล้ว สามารถปิดรหัสระบบเดิมและรหัส Admin ส่วนกลางได้';
     legacyPasswordInfo.hidden=false;
     passwordStatus.textContent='';
     passwordForm.hidden=false;
-  }catch(e){if(token===APP.authToken)passwordStatus.textContent=e.message}
+  }catch(e){
+    if(token!==APP.authToken||request!==accountLoad)return;
+    accountCreate.hidden=true;
+    accountList.replaceChildren();
+    accountStatus.textContent=passwordStatus.textContent=e.message;
+  }
+}
+
+accountForm.addEventListener('submit',async event=>{
+  event.preventDefault();
+  if(APP.currentUser?.role!=='Admin'||accountCreate.hidden)return;
+  const token=APP.authToken;
+  const {role,displayName,password,repeat,current}=accountForm.elements;
+  if(password.value!==repeat.value){
+    accountStatus.textContent='รหัสผ่านทั้งสองช่องไม่ตรงกัน';
+    return;
+  }
+  const button=accountForm.querySelector('button[type="submit"]');
+  button.disabled=true;
+  accountStatus.textContent='กำลังสร้างบัญชี…';
+  try{
+    const result=await gasCall('createBookingAccount',role.value,displayName.value,password.value,current.value);
+    if(!result.success)throw Error(result.message);
+    accountForm.reset();
+    accountCreate.open=false;
+    await loadAccounts();
+    if(token===APP.authToken)accountStatus.textContent='สร้างบัญชีแล้ว';
+  }catch(error){
+    if(token===APP.authToken)accountStatus.textContent=error.message;
+  }finally{
+    password.value=repeat.value=current.value='';
+    button.disabled=false;
+  }
+});
+
+async function deleteBookingAccount(user,button){
+  if(APP.currentUser?.role!=='Admin')return;
+  const token=APP.authToken;
+  const approval=await Swal.fire({
+    title:'ลบบัญชีผู้ใช้',
+    text:`บัญชี ${user.name} จะหมดสิทธิ์เข้าใช้งานทันที ประวัติการจองยังอยู่`,
+    input:'password',inputLabel:'รหัสผ่าน Admin ปัจจุบันของคุณ',
+    inputAttributes:{autocomplete:'current-password'},inputValidator:value=>value?'':'กรุณากรอกรหัส Admin',
+    showCancelButton:true,confirmButtonText:'ลบบัญชี',cancelButtonText:'ยกเลิก'
+  });
+  if(!approval.isConfirmed||token!==APP.authToken)return;
+  button.disabled=true;
+  try{
+    const result=await gasCall('deleteBookingAccount',user.id,approval.value);
+    if(!result.success)throw Error(result.message);
+    await loadAccounts();
+    if(token===APP.authToken)accountStatus.textContent='ลบบัญชีแล้ว';
+  }catch(error){
+    if(token===APP.authToken)accountStatus.textContent=error.message;
+  }finally{
+    button.disabled=false;
+  }
 }
 passwordForm.addEventListener('submit',async event=>{
   event.preventDefault();

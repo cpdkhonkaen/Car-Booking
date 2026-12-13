@@ -1,4 +1,22 @@
 #nav-cloud-usage[hidden]{display:none!important}
+.login-password-field{position:relative}
+.login-password-field .login-input{padding-inline:3.15rem}
+#login-password-toggle{position:absolute;inset-inline-end:.35rem;top:50%;transform:translateY(-50%);display:grid;place-items:center;min-width:44px;min-height:44px;border:0;border-radius:8px;background:transparent;color:var(--primary,#1557a6)}
+#login-password-toggle:hover,#login-password-toggle:focus-visible{background:#6a9bd522}
+body.dark-mode #login-password-toggle{color:#c5dfff}
+#booking-account-form label{display:block;margin-bottom:1rem;font-weight:600}
+#booking-account-form label>*{margin-top:.35rem}
+#booking-account-create summary{list-style:none}
+#booking-account-create summary::-webkit-details-marker{display:none}
+.booking-account-list{list-style:none;margin:0 0 1rem;padding:0}
+.booking-account-list li{display:flex;align-items:center;justify-content:space-between;gap:.75rem;padding:.65rem 0;border-bottom:1px solid #7489a334}
+.booking-account-list strong,.booking-account-list small{display:block;overflow-wrap:anywhere}
+.booking-account-list button{flex:none}
+body.guest-session #sidebar nav .nav-item:not([data-guest-visible]),
+body.guest-session #mobile-nav [data-page]:not([data-page="calendar"]),
+body.guest-session #topbar-notifications,body.guest-session .guest-hidden{display:none!important}
+.guest-calendar-note{display:none}
+body.guest-session .guest-calendar-note{display:block;color:var(--text-muted,#517094);font-size:.9rem}
 .admin-panels,#usage-cards,.usage-foot.card{display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(min(100%,390px),1fr));align-items:start}
 .admin-panels .card{width:100%;min-width:0}
 #cloud-password label{display:block;margin-bottom:1rem;font-weight:600}

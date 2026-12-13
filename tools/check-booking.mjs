@@ -87,4 +87,21 @@ runInNewContext(html.slice(html.indexOf('function gasCall('),html.indexOf('/* ==
 await Promise.all(Array.from({length:10},()=>context.gasCall('getBookings')));
 assert.equal(calls,1);
 assert.equal(context.pendingReads.size,0);
+let clock=0,calendarReads=0;
+const calendarContext={
+  Date:{now:()=>clock},calendarCache:new Map(),displayBadge(){},
+  async gasCall(fn,range){assert.equal(fn,'getInitialData');calendarReads++;return {range,bookings:[],badge:{}}}
+};
+runInNewContext(html.slice(html.indexOf('function cacheCalendar('),html.indexOf('function acceptSessionData(')),calendarContext);
+const december={from:'2026-11-29',to:'2027-01-10'};
+const november={from:'2026-11-01',to:'2026-12-13'};
+await calendarContext.loadCalendarRange(december);
+await calendarContext.loadCalendarRange(november);
+clock=14*60*1000;
+await calendarContext.loadCalendarRange(december);
+await calendarContext.loadCalendarRange({from:'2026-12-06',to:'2026-12-13'});
+assert.equal(calendarReads,2);
+clock=15*60*1000;
+await calendarContext.loadCalendarRange(december);
+assert.equal(calendarReads,3);
 console.log('Concurrency, date boundaries, D1 reads, auth, CORS, inline scripts and 10:1 dedup passed.');

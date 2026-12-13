@@ -25,14 +25,15 @@ globalThis.fetch=async(url,opts)=>{
   const role=body.args[0]===old?'Admin':body.args[0]===basic?'User':null;
   return Response.json({ok:true,d1:true,result:{success:!!role,user:role?{email:'',role,name:role}:null}});
 };
-const run=async(authToken,fn,...args)=>{
+const requestApi=async(authToken,fn,args,range)=>{
   const jobs=[];
-  const r=await worker.fetch(new Request('https://test.invalid/api',{method:'POST',headers:{Origin:'https://cpdkhonkaen.github.io'},body:JSON.stringify({fn,authToken,args})}),env,{waitUntil(x){jobs.push(x)}});
+  const r=await worker.fetch(new Request('https://test.invalid/api',{method:'POST',headers:{Origin:'https://cpdkhonkaen.github.io'},body:JSON.stringify({fn,authToken,args,range})}),env,{waitUntil(x){jobs.push(x)}});
   await Promise.all(jobs);
   const json=await r.json();
   assert.notEqual(r.status,502,fn);
   return json.ok?json.result:r.status;
 };
+const run=(authToken,fn,...args)=>requestApi(authToken,fn,args);
 const login=pass=>run('','loginWithPassword',pass);
 const a=(await login(old)).authToken,u=(await login(basic)).authToken;
 for(const fn of ['adminAccounts','cloudUsage','changePassword','saveVehicle','deleteVehicle','saveDriver','updateDriverLeave','saveSystemNotifications'])assert.equal(await run(u,fn),403);
@@ -89,6 +90,38 @@ assert.equal(await run(sharedToken,'getSessionUser'),403);
 assert.equal((await login(next)).success,false);
 assert.equal((await login(basic)).success,false);
 assert.equal((await run(namedAdmin,'adminAccounts')).length,3);
+assert.equal(legacyCalls,beforeLegacyCalls);
+
+d.exec('DELETE FROM login_limits');
+const guestPassword=crypto.randomUUID(),newUserPassword=crypto.randomUUID();
+const create=(role,name,password,current=passwords[0])=>run(namedAdmin,'createBookingAccount',role,name,password,current);
+assert.equal((await create('Admin','Unexpected Admin',guestPassword)).success,false);
+assert.equal((await create('Guest','Guest fixture',guestPassword,basic)).success,false);
+assert.ok((await create('Guest','Guest fixture',guestPassword)).success);
+assert.equal((await create('User','Duplicate fixture',guestPassword)).success,false);
+assert.ok((await create('User','User fixture',newUserPassword)).success);
+const afterCreate=await run(namedAdmin,'adminAccounts');
+const guest=afterCreate.find(x=>x.role==='Guest');
+assert.ok(guest?.removable);
+assert.equal(afterCreate.find(x=>x.id===ids[0]).removable,false);
+const guestLogin=await requestApi('','loginWithPassword',[guestPassword],{from:'2026-12-01',to:'2027-01-01'});
+assert.equal(guestLogin.user.role,'Guest');
+assert.ok(guestLogin.initial.bookings.length>0);
+assert.equal(guestLogin.initial.drivers.length,0);
+assert.equal(guestLogin.initial.vehicles.length,0);
+for(const row of guestLogin.initial.bookings){
+  assert.equal(row.สถานะ,'อนุมัติแล้ว');
+  assert.deepEqual(Object.keys(row).sort(),['วันที่เริ่ม','วันที่สิ้นสุด','เวลาออก','เวลากลับ','สถานะ'].sort());
+}
+for(const fn of ['getBookings','getDrivers','getVehicles','saveBooking','requestCancelBooking','printVehiclePermissionForm','adminAccounts','cloudUsage','createBookingAccount','deleteBookingAccount','changePassword']){
+  assert.equal(await run(guestLogin.authToken,fn),403,fn);
+}
+assert.equal((await login(newUserPassword)).user.role,'User');
+assert.equal((await run(namedAdmin,'deleteBookingAccount',ids[0],passwords[0])).success,false);
+assert.equal((await run(namedAdmin,'deleteBookingAccount',guest.id,basic)).success,false);
+assert.ok((await run(namedAdmin,'deleteBookingAccount',guest.id,passwords[0])).success);
+assert.equal(await run(guestLogin.authToken,'getSessionUser'),403);
+assert.equal((await login(guestPassword)).success,false);
 assert.equal(legacyCalls,beforeLegacyCalls);
 
 env.MAIL_URL=env.GAS_URL;

@@ -13,8 +13,8 @@
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
   <script src="./install.js" defer></script>
-  <script src="./admin-settings.js?v=20261213-2" defer></script>
-  <link rel="stylesheet" href="./cloud-admin.css">
+  <script src="./admin-settings.js?v=20261213-3" defer></script>
+  <link rel="stylesheet" href="./cloud-admin.css?v=20261213-3">
 
   <!-- Google Fonts -->
   <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@300;400;500;600;700&family=IBM+Plex+Sans+Thai:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
@@ -4203,7 +4203,11 @@
     </div>
     <h1 class="login-title">ระบบจองรถราชการ</h1>
     <div class="login-office">สำนักงานสหกรณ์จังหวัดขอนแก่น</div>
-    <input type="password" class="login-input" id="login-password" placeholder="รหัสผ่านระบบ" autocomplete="current-password" />
+    <div class="login-password-field">
+      <input type="password" class="login-input" id="login-password" aria-label="รหัสผ่านระบบ" placeholder="รหัสผ่านระบบ" autocomplete="current-password" />
+      <button type="button" id="login-password-toggle" aria-label="แสดงรหัสผ่าน" title="แสดงรหัสผ่าน" aria-controls="login-password"
+        onclick="setLoginPasswordVisible(document.getElementById('login-password').type === 'password')"><i class="bi bi-eye" aria-hidden="true"></i></button>
+    </div>
     <button type="submit" class="login-button" id="login-button">เข้าสู่ระบบ</button>
     <div class="login-error" id="login-error"></div>
     <button type="button" class="login-install" data-install-app hidden>ติดตั้งแอป</button>
@@ -4252,7 +4256,7 @@
       <span>ติดตามสถานะ</span>
     </button>
 
-    <button class="nav-item" data-mobile-shortcut="all" onclick="navigate('calendar')">
+    <button class="nav-item" data-guest-visible data-mobile-shortcut="all" onclick="navigate('calendar')">
       <i class="bi bi-calendar3 nav-icon"></i>
       <span>ปฏิทินการจอง</span>
     </button>
@@ -4346,7 +4350,7 @@
       <button class="topbar-btn" onclick="refreshCurrentPage()" title="รีเฟรช">
         <i class="bi bi-arrow-clockwise"></i>
       </button>
-      <button class="topbar-btn" onclick="showNotifications()" title="การแจ้งเตือน">
+      <button class="topbar-btn" id="topbar-notifications" onclick="showNotifications()" title="การแจ้งเตือน">
         <i class="bi bi-bell"></i>
         <span class="notif-dot" id="notif-dot" style="display:none;"></span>
       </button>
@@ -4613,6 +4617,30 @@
   <section class="page" id="page-system-settings">
     <div class="admin-panels">
     <div class="card">
+      <div class="card-header-custom"><h5><i class="bi bi-people"></i> จัดการบัญชีผู้ใช้</h5></div>
+      <div class="card-body-custom">
+        <p id="booking-account-status" role="status"></p>
+        <ul id="booking-account-list" class="booking-account-list"></ul>
+        <details id="booking-account-create" hidden>
+          <summary class="btn btn-primary">เพิ่มบัญชี</summary>
+          <form id="booking-account-form" method="post" autocomplete="off" class="mt-3">
+            <label>ชื่อที่แสดง<input class="form-control" name="displayName" maxlength="80" required></label>
+            <label>สิทธิ์บัญชี
+              <select class="form-select" name="role" required>
+                <option value="User">User · จองรถและติดตามสถานะ</option>
+                <option value="Guest">Guest · ดูปฏิทินอย่างเดียว</option>
+              </select>
+            </label>
+            <label>รหัสผ่านของบัญชีใหม่<input class="form-control" type="password" name="password" autocomplete="new-password" minlength="5" required></label>
+            <label>ยืนยันรหัสผ่านบัญชีใหม่<input class="form-control" type="password" name="repeat" autocomplete="new-password" required></label>
+            <label>รหัสผ่าน Admin ปัจจุบันของคุณ<input class="form-control" type="password" name="current" autocomplete="current-password" required></label>
+            <p class="small">บัญชีใหม่ใช้รหัสผ่านเฉพาะตัวเพื่อเข้าสู่ระบบ รหัสจึงต้องต่างจากบัญชีอื่น</p>
+            <button type="submit" class="btn btn-primary">สร้างบัญชี</button>
+          </form>
+        </details>
+      </div>
+    </div>
+    <div class="card">
       <div class="card-header-custom"><h5>การแจ้งเตือนและการเชื่อมต่อ</h5></div>
       <div class="card-body-custom">
         <p id="system-settings-status" role="status"></p>
@@ -4734,12 +4762,13 @@
         <h5>ปฏิทินการจอง</h5>
         <!-- Legend -->
         <div class="calendar-status-legend" style="display: flex; gap: 12px; margin-left: auto; font-size: 12px;">
-          <span style="display:flex;align-items:center;gap:5px;"><span style="width:12px;height:12px;border-radius:3px;background:#f57c00;display:inline-block;"></span>รออนุมัติ</span>
+          <span class="guest-hidden" style="display:flex;align-items:center;gap:5px;"><span style="width:12px;height:12px;border-radius:3px;background:#f57c00;display:inline-block;"></span>รออนุมัติ</span>
           <span style="display:flex;align-items:center;gap:5px;"><span style="width:12px;height:12px;border-radius:3px;background:#2e7d32;display:inline-block;"></span>อนุมัติแล้ว</span>
-          <span style="display:flex;align-items:center;gap:5px;"><span style="width:12px;height:12px;border-radius:3px;background:#c62828;display:inline-block;"></span>ไม่อนุมัติ</span>
+          <span class="guest-hidden" style="display:flex;align-items:center;gap:5px;"><span style="width:12px;height:12px;border-radius:3px;background:#c62828;display:inline-block;"></span>ไม่อนุมัติ</span>
         </div>
       </div>
       <div class="card-body-custom">
+        <p class="guest-calendar-note">Guest ดูได้เฉพาะช่วงเวลาของรายการที่อนุมัติแล้ว</p>
         <div id="calendar"></div>
       </div>
     </div>
@@ -5531,9 +5560,28 @@ function monthWindow() {
 
 function cacheCalendar(data) {
   const key = data.range.from + data.range.to;
-  calendarCache.set(key,{data,until:Date.now()+30000});
-  if (calendarCache.size > 4) calendarCache.delete(calendarCache.keys().next().value);
+  calendarCache.delete(key);
+  calendarCache.set(key,{data,until:Date.now()+15*60*1000});
+  if (calendarCache.size > 8) calendarCache.delete(calendarCache.keys().next().value);
   displayBadge(data.badge.actions,data.badge.unassigned);
+}
+
+async function loadCalendarRange(range) {
+  const now=Date.now();
+  for(const [key,entry] of [...calendarCache].reverse()){
+    if(entry.until<=now){
+      calendarCache.delete(key);
+      continue;
+    }
+    if(entry.data.range.from<=range.from&&entry.data.range.to>=range.to){
+      calendarCache.delete(key);
+      calendarCache.set(key,entry);
+      return entry.data;
+    }
+  }
+  const data=await gasCall('getInitialData',range);
+  cacheCalendar(data);
+  return data;
 }
 
 function acceptSessionData(data) {
@@ -5750,6 +5798,8 @@ function clearStoredAuthSession() {
   document.getElementById('cloud-password')?.reset();
   document.querySelector('#cloud-password select')?.replaceChildren();
   document.getElementById('disable-legacy-passwords').hidden = true;
+  document.getElementById('booking-account-form')?.reset();
+  document.getElementById('booking-account-list')?.replaceChildren();
   sessionStorage.removeItem('vehicleBookingUser');
   sessionStorage.removeItem('vehicleBookingAuthToken');
   APP.currentUser = null;
@@ -5854,8 +5904,12 @@ function activatePage(page) {
 }
 
 function navigate(page) {
+  if(APP.currentUser?.role==='Guest' && page!=='calendar')return;
   if (['system-settings','cloud-usage'].includes(page) && APP.currentUser?.role !== 'Admin') return;
-  if(page!=='system-settings')document.getElementById('cloud-password')?.reset();
+  if(page!=='system-settings'){
+    document.getElementById('cloud-password')?.reset();
+    document.getElementById('booking-account-form')?.reset();
+  }
   activatePage(page);
   // Load page data
   switch(page) {
@@ -5882,7 +5936,14 @@ function navigate(page) {
   if (window.matchMedia('(max-width: 768px)').matches) closeSidebar();
 }
 
-function refreshCurrentPage() { navigate(APP.currentPage); }
+function refreshCurrentPage() {
+  if(APP.currentPage==='calendar'&&APP.calendar){
+    resetClientDataCache();
+    APP.calendar.refetchEvents();
+    return;
+  }
+  navigate(APP.currentPage);
+}
 
 function setAdminDefaultStatusFilter() {
   const statusFilter = document.getElementById('filter-status');
@@ -6762,6 +6823,7 @@ function showLoginScreen() {
   const passwordInput = document.getElementById('login-password');
   const errorBox = document.getElementById('login-error');
   if (passwordInput) passwordInput.value = '';
+  setLoginPasswordVisible(false);
   if (errorBox) errorBox.textContent = '';
   setTimeout(() => passwordInput && passwordInput.focus(), 50);
 }
@@ -6776,12 +6838,20 @@ function showAppScreen() {
 
 async function openAppHome() {
   applyCurrentUser();
-  syncBookingDateRestrictions();
   activatePage('calendar');
   showAppScreen();
-
-  filterVehicles();
+  if(APP.currentUser.role!=='Guest')filterVehicles();
   renderCalendar();
+}
+
+function setLoginPasswordVisible(visible) {
+  const field=document.getElementById('login-password');
+  const button=document.getElementById('login-password-toggle');
+  field.type=visible?'text':'password';
+  const label=visible?'ซ่อนรหัสผ่าน':'แสดงรหัสผ่าน';
+  button.setAttribute('aria-label',label);
+  button.title=label;
+  button.querySelector('i').className=visible?'bi bi-eye-slash':'bi bi-eye';
 }
 
 async function handleLoginSubmit(event) {
@@ -6812,6 +6882,7 @@ async function handleLoginSubmit(event) {
       return;
     }
     passwordInput.value = '';
+    setLoginPasswordVisible(false);
     acceptSessionData(res.initial);
     APP.currentUser = res.user;
     APP.authToken = String(res.authToken || '');
@@ -6833,7 +6904,7 @@ async function loadCurrentUser() {
   if (savedUser && savedToken) {
     try {
       const parsedUser = JSON.parse(savedUser);
-      APP.currentUser = parsedUser && (parsedUser.role === 'Admin' || parsedUser.role === 'User')
+      APP.currentUser = parsedUser && ['Admin','User','Guest'].includes(parsedUser.role)
         ? parsedUser
         : null;
       APP.authToken = APP.currentUser ? String(savedToken) : '';
@@ -6864,6 +6935,7 @@ async function loadCurrentUser() {
 
 function applyCurrentUser() {
   const u = APP.currentUser;
+  document.body.classList.toggle('guest-session',u.role==='Guest');
   document.body.classList.toggle('mobile-nav-admin', u.role === 'Admin');
   document.getElementById('nav-system-settings').hidden = u.role !== 'Admin';
   document.getElementById('nav-cloud-usage').hidden = u.role !== 'Admin';
@@ -6872,7 +6944,7 @@ function applyCurrentUser() {
   document.getElementById('user-avatar').textContent = displayName[0].toUpperCase();
   document.getElementById('topbar-user-name').textContent = displayName;
   const topbarRole = document.getElementById('topbar-user-role');
-  topbarRole.textContent = u.role === 'Admin' ? 'Admin' : 'User';
+  topbarRole.textContent = u.role;
   topbarRole.className = `topbar-user-role ${u.role === 'Admin' ? 'is-admin' : 'is-user'}`;
   topbarRole.removeAttribute('style');
 
@@ -6886,7 +6958,7 @@ function applyCurrentUser() {
     badge.className = 'status-badge';
     badge.style.cssText = 'background:#fff3e0; color:#e65100; border:1px solid #ffcc80; font-size:10px;';
   } else {
-    badge.textContent = '👤 User';
+    badge.textContent = u.role==='Guest'?'👤 Guest':'👤 User';
     badge.className = 'status-badge status-approved';
     badge.style.fontSize = '10px';
     // Hide admin menus
@@ -8520,11 +8592,14 @@ function openBookingFromCalendarDate(dateText) {
 
 async function initCalendar() {
   if (APP.currentPage !== 'calendar') return;
-  calendarCache.clear();
-  renderCalendar();
+  if(APP.calendar){
+    APP.calendar.updateSize();
+    APP.calendar.refetchEvents();
+  }else renderCalendar();
 }
 
 function renderCalendar() {
+  const guest=APP.currentUser?.role==='Guest';
   const statusIcons = {
     'รออนุมัติ': '⏳',
     'อนุมัติแล้ว': '✅',
@@ -8542,7 +8617,7 @@ function renderCalendar() {
 
       return {
         id: b.ID,
-        title: `${range.startTime || b['เวลาออก'] || ''} ${b['วัตถุประสงค์'] || 'ไม่ระบุวัตถุประสงค์'}`.trim(),
+        title: `${range.startTime || b['เวลาออก'] || ''} ${guest?'มีการจองรถ':b['วัตถุประสงค์'] || 'ไม่ระบุวัตถุประสงค์'}`.trim(),
         start: range.start,
         end: range.end,
         backgroundColor:
@@ -8582,10 +8657,7 @@ function renderCalendar() {
     },
     async events(info) {
       const range = {from:info.startStr.slice(0,10),to:info.endStr.slice(0,10)};
-      const cached = calendarCache.get(range.from+range.to);
-      if (cached && cached.until > Date.now()) return makeEvents(cached.data.bookings);
-      const data = await gasCall('getInitialData',range);
-      cacheCalendar(data);
+      const data = await loadCalendarRange(range);
       return makeEvents(data.bookings);
     },
     eventSourceFailure: showDataLoadError,
@@ -8593,6 +8665,7 @@ function renderCalendar() {
       const b = info.event.extendedProps;
       const icon = statusIcons[b['สถานะ']] || '•';
       const timeLabel = b._calendarStartTime || b['เวลาออก'] || '';
+      if(guest)return {html:`<span class="calendar-event-full">${escapeAttr(info.event.title)}</span><span class="calendar-event-time">${escapeAttr(timeLabel)}</span>`};
       const title = `${timeLabel} ${b['วัตถุประสงค์'] || 'ไม่ระบุวัตถุประสงค์'}`.trim() || info.event.title;
 
       if (info.view.type.startsWith('list')) {
@@ -8616,10 +8689,10 @@ function renderCalendar() {
       return { html: `<span class="calendar-event-full">${icon} ${escapeAttr(title)}</span><span class="calendar-event-time" title="${escapeAttr(title)}">${escapeAttr(timeLabel || icon)}</span>` };
     },
     eventClick({ event }) {
-      showBookingDetailModal(Object.assign({ ID: event.id }, event.extendedProps));
+      if(!guest)showBookingDetailModal(Object.assign({ ID: event.id }, event.extendedProps));
     },
     dateClick(info) {
-      openBookingFromCalendarDate(info.dateStr);
+      if(!guest)openBookingFromCalendarDate(info.dateStr);
     },
     height: 'auto',
     windowResize() {
@@ -8627,10 +8700,8 @@ function renderCalendar() {
     },
   });
   APP.calendar.render();
-  APP.calendar.gotoDate(new Date());
   requestAnimationFrame(() => {
     APP.calendar?.updateSize();
-    APP.calendar?.gotoDate(new Date());
   });
 }
 
