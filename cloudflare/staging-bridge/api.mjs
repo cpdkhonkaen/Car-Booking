@@ -3,7 +3,7 @@ import {fleet,fleetAction} from './fleet.mjs';
 import {usage} from './usage.mjs';
 const origin = 'https://cpdkhonkaen.github.io';
 const reads = new Set(['getInitialData','getBookings','getDrivers','getVehicles']);
-const methods = new Set([...reads,'getSessionUser','loginWithPassword','logoutSession','changePassword','cloudUsage','adminAccounts',
+const methods = new Set([...reads,'getSessionUser','loginWithPassword','logoutSession','changePassword','disableLegacyPasswords','cloudUsage','adminAccounts',
   'requestCancelBooking','requestEditBookingDateTime','saveBooking','printVehiclePermissionForm',
   'approveBooking','rejectBooking','changeBookingStatus','toggleVehicleRequestSentStatus',
   'applyEditBookingDateTimeRequest','clearEditBookingDateTimeRequest','assignDriver',
@@ -89,7 +89,7 @@ export async function api(request,env,ctx){
         (range!==undefined&&!validRange(range)) || (fn==='getInitialData'&&!range))return reply({ok:false},400);
     if(fn!=='loginWithPassword' && (!authToken||typeof authToken!=='string'))return reply({ok:false},401);
     const read=reads.has(fn);
-    if(env.BRIDGE_READ_ONLY==='1'&&fn==='changePassword')return reply({ok:false,error:'ระบบปิดปรับปรุง'},503);
+    if(env.BRIDGE_READ_ONLY==='1'&&['changePassword','disableLegacyPasswords'].includes(fn))return reply({ok:false,error:'ระบบปิดปรับปรุง'},503);
     const cfg=await config(env.DB);
     const session=await auth(env,request,cfg,legacy,fn,args,authToken);
     const user=session.user;

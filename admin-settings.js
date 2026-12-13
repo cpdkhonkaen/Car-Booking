@@ -59,9 +59,13 @@ systemSettingsForm.addEventListener('submit', async event => {
 
 const passwordForm=document.getElementById('cloud-password');
 const passwordStatus=document.getElementById('password-status');
+const legacyPasswordInfo=document.getElementById('legacy-password-info');
+const disableLegacyButton=document.getElementById('disable-legacy-passwords');
 async function loadAccounts(){
   const token=APP.authToken;
   passwordForm.hidden=true;
+  legacyPasswordInfo.hidden=true;
+  disableLegacyButton.hidden=true;
   passwordForm.reset();
   passwordStatus.textContent='กำลังโหลดบัญชี…';
   try{
@@ -69,8 +73,15 @@ async function loadAccounts(){
     if(token!==APP.authToken)return;
     const sel=passwordForm.elements.account;
     sel.replaceChildren(new Option('เลือกบัญชี',''));
-    for(const u of users)sel.add(new Option(
-      [u.role,u.name,u.email||'รหัสส่วนกลาง',u.managed?'Cloudflare':'ระบบเดิม',u.self?'บัญชีของคุณ':''].filter(Boolean).join(' · '),u.id));
+    for(const u of users.filter(user=>user.designated??(user.email||user.role==='User')))sel.add(new Option(
+      [u.role,u.name,u.email||'ผู้ใช้ทั่วไป',u.managed?'Cloudflare':'ระบบเดิม',u.self?'บัญชีของคุณ':''].filter(Boolean).join(' · '),u.id));
+    disableLegacyButton.hidden=!users.some(u=>u.canDisableLegacy);
+    legacyPasswordInfo.textContent=users.some(u=>u.cloudOnly)
+      ?'บัญชี Admin 2 บัญชีและ User 1 บัญชีใช้รหัสบน Cloudflare แล้ว'
+      :disableLegacyButton.hidden
+        ?'เมื่อตั้งรหัสให้ครบทั้ง 3 บัญชี ให้เข้าสู่ระบบด้วยบัญชี Admin รายชื่อเพื่อปิดรหัสระบบเดิม'
+        :'บัญชีทั้งสามตั้งรหัสแล้ว สามารถปิดรหัสระบบเดิมและรหัส Admin ส่วนกลางได้';
+    legacyPasswordInfo.hidden=false;
     passwordStatus.textContent='';
     passwordForm.hidden=false;
   }catch(e){if(token===APP.authToken)passwordStatus.textContent=e.message}
@@ -81,6 +92,10 @@ passwordForm.addEventListener('submit',async event=>{
   if(APP.currentUser?.role!=='Admin')return;
   const {account,current,next,repeat}=passwordForm.elements;
   if(next.value!==repeat.value){passwordStatus.textContent='รหัสผ่านใหม่ทั้งสองช่องไม่ตรงกัน';return}
+  if([...next.value].length<5||[...next.value].length>128){
+    passwordStatus.textContent='ใช้รหัสผ่านใหม่ 5–128 ตัวอักษร';
+    return;
+  }
   const button=passwordForm.querySelector('button');
   button.disabled=true;
   passwordStatus.textContent='กำลังบันทึก…';
@@ -97,6 +112,25 @@ passwordForm.addEventListener('submit',async event=>{
     }
   }catch(e){if(token===APP.authToken)passwordStatus.textContent=e.message}
   finally{current.value=next.value=repeat.value='';button.disabled=false}
+});
+disableLegacyButton.addEventListener('click',async ()=>{
+  if(APP.currentUser?.role!=='Admin'||disableLegacyButton.hidden)return;
+  const token=APP.authToken;
+  const result=await Swal.fire({
+    title:'ใช้เฉพาะ 3 บัญชีบน Cloudflare',
+    text:'รหัสระบบเดิมและรหัส Admin ส่วนกลางจะใช้ไม่ได้ ยืนยันด้วยรหัส Admin ปัจจุบันของคุณ',
+    input:'password',inputAttributes:{autocomplete:'current-password'},inputValidator:value=>value?'':'กรุณากรอกรหัส Admin',
+    showCancelButton:true,confirmButtonText:'ปิดรหัสระบบเดิม',cancelButtonText:'ยกเลิก'
+  });
+  if(!result.isConfirmed||token!==APP.authToken)return;
+  disableLegacyButton.disabled=true;
+  try{
+    const saved=await gasCall('disableLegacyPasswords',result.value);
+    if(!saved.success)throw Error(saved.message);
+    await loadAccounts();
+    if(token===APP.authToken)passwordStatus.textContent='เปิดใช้รหัส Cloudflare เท่านั้นแล้ว';
+  }catch(e){if(token===APP.authToken)passwordStatus.textContent=e.message}
+  finally{disableLegacyButton.disabled=false}
 });
 async function loadCloudUsage(){
   const refresh=document.getElementById('usage-refresh'), info=document.getElementById('usage-info');

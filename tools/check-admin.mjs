@@ -15,7 +15,11 @@ const DB={
 };
 const env={DB,STAGING_BRIDGE_KEY:crypto.randomUUID(),GAS_URL:'https://script.google.com/macros/s/test/exec'};
 const old=crypto.randomUUID(),next=crypto.randomUUID(),basic=crypto.randomUUID();
+const named=d.prepare("SELECT Email,Role,ชื่อ FROM users WHERE trim(Email)<>'' ORDER BY lower(Role),source_row").all();
+assert.equal(named.length,2);
+let legacyCalls=0;
 globalThis.fetch=async(url,opts)=>{
+  legacyCalls++;
   const body=JSON.parse(JSON.parse(opts.body).data);
   assert.equal(body.action,'verifyLogin');
   const role=body.args[0]===old?'Admin':body.args[0]===basic?'User':null;
@@ -32,6 +36,7 @@ const run=async(authToken,fn,...args)=>{
 const login=pass=>run('','loginWithPassword',pass);
 const a=(await login(old)).authToken,u=(await login(basic)).authToken;
 for(const fn of ['adminAccounts','cloudUsage','changePassword','saveVehicle','deleteVehicle','saveDriver','updateDriverLeave','saveSystemNotifications'])assert.equal(await run(u,fn),403);
+assert.equal(await run(u,'disableLegacyPasswords',basic),403);
 assert.ok((await run(a,'adminAccounts')).length>=3);
 assert.equal((await run(a,'changePassword','Admin|',basic,next)).success,false);
 assert.equal((await run(a,'changePassword','Admin|',old,next)).success,true);
@@ -64,6 +69,28 @@ assert.ok(notified);
 assert.equal(d.prepare('SELECT สถานะ FROM bookings WHERE ID=?').get(b.ID).สถานะ,'รออนุมัติ');
 assert.ok((await admin('logoutSession')).success);
 assert.equal(await admin('getSessionUser'),403);
+
+// Use disposable passwords and test turning off legacy auth only after all named accounts are ready.
+d.exec('DELETE FROM login_limits');
+const sharedToken=(await login(next)).authToken;
+assert.equal((await run(sharedToken,'disableLegacyPasswords',next)).success,false);
+const ids=[...named.map(row=>row.Role+'|'+row.Email.toLowerCase().trim()),'User|'];
+const passwords=ids.map((_,i)=>String(i)+crypto.randomUUID().slice(0,4));
+assert.equal((await run(sharedToken,'changePassword',ids[0],next,'abcd')).success,false);
+for(const [i,id] of ids.entries()){
+  assert.ok((await run(sharedToken,'changePassword',id,next,passwords[i])).success);
+}
+const namedAdmin=(await login(passwords[0])).authToken;
+assert.ok((await run(namedAdmin,'adminAccounts')).every(row=>row.canDisableLegacy));
+assert.equal((await run(namedAdmin,'disableLegacyPasswords',next)).success,false);
+assert.ok((await run(namedAdmin,'disableLegacyPasswords',passwords[0])).success);
+const beforeLegacyCalls=legacyCalls;
+assert.equal(await run(sharedToken,'getSessionUser'),403);
+assert.equal((await login(next)).success,false);
+assert.equal((await login(basic)).success,false);
+assert.equal((await run(namedAdmin,'adminAccounts')).length,3);
+assert.equal(legacyCalls,beforeLegacyCalls);
+
 env.MAIL_URL=env.GAS_URL;
 let checks=0;
 globalThis.fetch=async(url,opts)=>{

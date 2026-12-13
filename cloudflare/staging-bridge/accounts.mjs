@@ -26,8 +26,20 @@ export async function accounts(db,user){
   for(const r of rows.results)if(r.Email)all.push({name:r.ชื่อ||r.Email,email:r.Email,role:String(r.Role).toLowerCase()==='admin'?'Admin':'User'});
   return Array.from(new Map(all.map(u=>[keyOf(u),u])).values());
 }
+function designatedAccounts(users) {
+  const admins=users.filter(u=>u.role==='Admin'&&u.email);
+  const usersWithEmail=users.filter(u=>u.role==='User'&&u.email);
+  return [...admins,...(usersWithEmail.length?usersWithEmail:users.filter(u=>u.role==='User'))];
+}
+function accountsReady(users, entries) {
+  return users.length === 3 && users.filter(u => u.role === 'Admin').length === 2 &&
+    users.every(u => entries.some(e => keyOf(e.user) === keyOf(u)));
+}
 export async function auth(env,request,cfg,legacy,fn,args,token){
-  const db=env.DB, now=Date.now(), entries=cfg.credentials||[];
+  const db=env.DB, now=Date.now(), savedEntries=cfg.credentials||[];
+  const enabledIds=cfg.cloudPasswordsOnly;
+  const cloudOnly=Array.isArray(enabledIds);
+  const entries=cloudOnly?savedEntries.filter(e=>enabledIds.includes(keyOf(e.user))):savedEntries;
   const call=async(action,args=[],authToken)=>legacy(env,{action,args,authToken});
   const lookup=u=>entries.find(e=>keyOf(e.user)===keyOf(u));
   const limit=async()=>{
@@ -43,6 +55,7 @@ export async function auth(env,request,cfg,legacy,fn,args,token){
       const entry=entries.find(e=>equal(e.tag,tag));
       if(entry)return equal(entry.hash,await verifier(env,password,entry.version))?entry.user:null;
     }
+    if(cloudOnly) return;
     const p=await call('verifyLogin',[password]);
     if(!p.ok||!p.d1)throw Error();
     if(!p.result?.success||!valid(p.result.user))return;
@@ -66,32 +79,55 @@ export async function auth(env,request,cfg,legacy,fn,args,token){
     const row=await db.prepare('SELECT profile,version FROM app_sessions WHERE digest=? AND expires>?').bind(hash,now).first();
     if(row){
       const profile=JSON.parse(row.profile);
-      if((lookup(profile)?.version||'')===row.version)user=profile;
+      if((!cloudOnly || lookup(profile)) && (lookup(profile)?.version||'')===row.version)user=profile;
     }
   }else{
+    if (cloudOnly) return fn === 'logoutSession' ? {result:{success:true}} : {};
     const p=await call(fn==='logoutSession'?fn:'getSessionUser',[],token);
     if(fn==='logoutSession')return {result:{success:true}};
     if(p.ok&&p.d1&&p.result?.success&&valid(p.result.user)&&!lookup(p.result.user))user=p.result.user;
   }
   if(!valid(user))return {};
+  const bad=message=>({result:{success:false,message}});
+  if(fn==='disableLegacyPasswords'&&user.role==='Admin'){
+    if(cloudOnly)return {result:{success:true}};
+    await limit();
+    const selected=designatedAccounts(await accounts(db,user));
+    if(!user.email||!accountsReady(selected,entries))
+      return bad('ตั้งรหัสบน Cloudflare ให้ครบทั้ง 3 บัญชี แล้วเข้าสู่ระบบด้วยบัญชี Admin รายชื่อก่อน');
+    const who=await check(args[0]);
+    if(!who||keyOf(who)!==keyOf(user))return bad('รหัสผู้ดูแลปัจจุบันไม่ถูกต้อง');
+    const row=await db.prepare(`INSERT OR IGNORE INTO app_config (key,value)
+      SELECT 'cloudPasswordsOnly',? WHERE EXISTS
+        (SELECT 1 FROM app_config WHERE key='credentials' AND value=?) RETURNING key`)
+      .bind(JSON.stringify(selected.map(keyOf)),JSON.stringify(entries)).first();
+    return row?{result:{success:true}}:bad('ข้อมูลเปลี่ยนแปลง กรุณาโหลดใหม่');
+  }
   if(fn==='changePassword'&&user.role==='Admin'){
     await limit();
     const [id,current,next]=args;
-    const target=(await accounts(db,user)).find(u=>keyOf(u)===id);
-    const bad=message=>({result:{success:false,message}});
-    if(!target||typeof next!=='string'||next!==next.trim()||next.length<15||next.length>128)return bad('ใช้รหัส 15–128 ตัวอักษร ไม่มีช่องว่างหัวท้าย');
+    const target=(await accounts(db,user)).find(u=>keyOf(u)===id && (!cloudOnly || enabledIds.includes(id)));
+    if(!target||typeof next!=='string'||next!==next.trim()||[...next].length<5||[...next].length>128)
+      return bad('ใช้รหัส 5–128 ตัวอักษร ไม่มีช่องว่างหัวท้าย');
     const who=await check(current);
     if(!who||keyOf(who)!==keyOf(user))return bad('รหัสผู้ดูแลปัจจุบันไม่ถูกต้อง');
     const tag=await keyed(env,'lookup:'+next);
     if(entries.some(e=>equal(e.tag,tag))||await check(next,true))return bad('กรุณาเลือกรหัสอื่น');
     const version=crypto.randomUUID(),hash=await verifier(env,next,version);
     const value=JSON.stringify([...entries.filter(e=>keyOf(e.user)!==id),{user:target,version,tag,hash}]);
-    const row=await db.prepare("INSERT INTO app_config VALUES('credentials',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE value=? RETURNING key").bind(value,JSON.stringify(entries)).first();
+    const row=await db.prepare("INSERT INTO app_config VALUES('credentials',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE value=? AND EXISTS (SELECT 1 FROM app_config WHERE key='cloudPasswordsOnly')=? RETURNING key")
+      .bind(value,JSON.stringify(savedEntries),Number(cloudOnly)).first();
     return row?{result:{success:true,self:id===keyOf(user)}}:bad('ข้อมูลเปลี่ยนแปลง กรุณาโหลดใหม่');
   }
   return {user};
 }
 export async function accountLabels(db,user,cfg){
-  return (await accounts(db,user)).map(u=>({id:keyOf(u),name:u.name,role:u.role,email:u.email,
-    managed:!!cfg.credentials?.some(e=>keyOf(e.user)===keyOf(u)),self:keyOf(u)===keyOf(user)}));
+  const users=await accounts(db,user);
+  const enabledIds=cfg.cloudPasswordsOnly;
+  const cloudOnly=Array.isArray(enabledIds);
+  const designated=designatedAccounts(users);
+  const canDisableLegacy=!cloudOnly && !!user.email && accountsReady(designated,cfg.credentials||[]);
+  return users.filter(u=>!cloudOnly||enabledIds.includes(keyOf(u))).map(u=>({id:keyOf(u),name:u.name,role:u.role,email:u.email,
+    designated:designated.some(d=>keyOf(d)===keyOf(u)),
+    managed:!!cfg.credentials?.some(e=>keyOf(e.user)===keyOf(u)),self:keyOf(u)===keyOf(user),cloudOnly,canDisableLegacy}));
 }
