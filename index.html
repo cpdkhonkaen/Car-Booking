@@ -887,6 +887,56 @@
       color: #fff;
     }
 
+    .booking-time-popup .time-picker-option:disabled { display: none; }
+
+    @media (min-width: 769px) {
+      .swal2-popup.booking-time-popup {
+        width: min(1080px, 97vw) !important;
+        padding-bottom: 12px;
+      }
+      .booking-time-popup .swal2-title { padding-top: 14px; font-size: 26px; }
+      .booking-time-popup .swal2-html-container { padding: 12px clamp(10px, 2vw, 24px) 0; }
+      .booking-time-popup .swal2-actions { margin-top: 10px; }
+      .booking-time-popup .time-picker-grid {
+        grid-template-columns: repeat(12, minmax(0, 1fr));
+        gap: clamp(4px, 1vh, 8px) clamp(4px, .55vw, 8px);
+        margin: 0;
+        padding: 3px;
+      }
+      .booking-time-popup .time-picker-option {
+        min-height: clamp(32px, calc((100dvh - 230px) / 8), 46px);
+        padding: 0;
+        font-size: clamp(13px, 1.4vw, 16px);
+        font-variant-numeric: tabular-nums;
+      }
+      .booking-time-popup .time-picker-option:is(:nth-child(12n+4), :nth-child(12n+8)) {
+        margin-right: clamp(4px, .8vw, 10px);
+      }
+      .booking-time-popup .time-picker-option.office-time {
+        background: #e6f3ff;
+        border-color: #acd3fb;
+        color: #124d89;
+      }
+      body.dark-mode .booking-time-popup .time-picker-option.office-time {
+        background: #1b4166 !important;
+        border-color: #386997 !important;
+      }
+      .booking-time-popup .time-picker-option:disabled {
+        display: block;
+        opacity: .36;
+        cursor: not-allowed;
+      }
+      .booking-time-popup .time-picker-option:enabled:is(:hover, :focus-visible) {
+        outline: 2px solid #4298ef;
+        outline-offset: 1px;
+      }
+      .swal2-popup.booking-time-popup .time-picker-option.selected:enabled {
+        background: #1565c0 !important;
+        border-color: #589ff7 !important;
+        color: white !important;
+      }
+    }
+
     @media (max-width: 576px) {
       .radio-chip {
         width: 100%;
@@ -5466,15 +5516,16 @@ async function openBookingTimePicker(inputId, buttonId, title) {
   const startDate = document.getElementById('f-start-date')?.value || '';
   const endDate = document.getElementById('f-end-date')?.value || '';
   const startTime = document.getElementById('f-start-time')?.value || '';
-  const startMinutes = timeToMinutes(startTime);
+  const startMinutes = timeToMinutes(startTime, null);
   const sameDayNeedsEndAfterStart = isEndTimePicker && startDate && endDate && startDate === endDate && startMinutes !== null;
   let selectedTime = '';
-  const selectableTimes = bookingTimeOptions()
-    .filter(time => !sameDayNeedsEndAfterStart || timeToMinutes(time) > startMinutes);
-  const optionsHtml = selectableTimes.length
-    ? selectableTimes.map(time => `
+  const times = bookingTimeOptions();
+  const unavailable = time => sameDayNeedsEndAfterStart && timeToMinutes(time) <= startMinutes;
+  const optionsHtml = times.some(time => !unavailable(time))
+    ? times.map(time => `
       <button type="button"
-        class="time-picker-option ${time === currentValue ? 'selected' : ''}"
+        class="time-picker-option ${time >= '08:30' && time <= '16:30' ? 'office-time' : ''} ${time === currentValue ? 'selected' : ''}"
+        ${unavailable(time) ? 'disabled' : ''}
         data-time="${time}">
         ${time}
       </button>
@@ -5484,6 +5535,7 @@ async function openBookingTimePicker(inputId, buttonId, title) {
   const result = await Swal.fire({
     title,
     html: `<div class="time-picker-grid">${optionsHtml}</div>`,
+    customClass: { popup: 'booking-time-popup' },
     showConfirmButton: false,
     showCancelButton: true,
     cancelButtonText: 'ยกเลิก',
