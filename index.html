@@ -628,6 +628,18 @@
       margin: 0;
     }
 
+    .my-bookings-period {
+      display: grid;
+      grid-template-columns: 1fr 1.1fr;
+      gap: 8px;
+      width: 242px;
+    }
+    .my-bookings-period .form-select { min-width: 0; font-size: 13px; border-radius: 8px; }
+    #page-my-bookings .card-header-custom h5 { white-space: nowrap; }
+    @media (max-width: 768px) {
+      .my-bookings-period { grid-column: 1 / -1; }
+    }
+
     .card-body-custom { padding: 20px; }
 
     .stat-card {
@@ -4583,9 +4595,10 @@
         <div class="header-icon blue-soft">📋</div>
         <h5>ติดตามสถานะ</h5>
         <div class="mobile-page-toolbar my-bookings-toolbar" style="display:flex;gap:8px;margin-left:auto;flex-wrap:wrap;align-items:center;">
-          <input type="text" class="form-control form-control-sm" id="my-filter-day" placeholder="รายวัน" style="width:150px;font-size:13px;border-radius:8px;" />
-          <input type="hidden" id="my-filter-month" />
-          <button type="button" class="form-control form-control-sm" id="btn-my-filter-month" onclick="openThaiMonthFilter()" style="width:142px;font-size:13px;border-radius:8px;text-align:left;background:#fff;">รายเดือน</button>
+          <div class="my-bookings-period">
+            <select class="form-select form-select-sm" id="my-filter-year" aria-label="ปี พ.ศ. ที่ใช้รถ" onchange="filterMyBookings()"></select>
+            <select class="form-select form-select-sm" id="my-filter-month" aria-label="เดือนที่ใช้รถ" onchange="filterMyBookings()"></select>
+          </div>
           <select class="form-select form-select-sm" id="my-filter-status" onchange="filterMyBookings()" style="width:130px;font-size:13px;border-radius:8px;">
             <option value="">ทุกสถานะ</option>
             <option value="รออนุมัติ">รออนุมัติ</option>
@@ -5287,18 +5300,6 @@ function initThaiBookingDatePickers() {
     });
   });
 
-  const myDayFilter = document.getElementById('my-filter-day');
-  if (myDayFilter && !myDayFilter._flatpickr) {
-    flatpickr(myDayFilter, {
-      locale: thaiLocale,
-      dateFormat: 'Y-m-d',
-      altInput: true,
-      altFormat: 'd F Y',
-      allowInput: false,
-      disableMobile: true,
-      onChange: () => filterMyBookings()
-    });
-  }
 }
 
 function initThaiDriverLeaveDatePickers() {
@@ -5460,53 +5461,23 @@ function currentMonthValue() {
 }
 
 function setMyBookingCurrentMonthFilter() {
-  const input = document.getElementById('my-filter-month');
-  const button = document.getElementById('btn-my-filter-month');
-  if (!input || !button) return;
-  input.value = currentMonthValue();
-  button.textContent = formatThaiMonthFilter(input.value);
+  const yearSelect = document.getElementById('my-filter-year');
+  const monthSelect = document.getElementById('my-filter-month');
+  if (!yearSelect.options.length) {
+    for (let year = 2000; year <= 2100; year++) {
+      yearSelect.add(new Option('พ.ศ. ' + formatThaiYearFilter(year), String(year)));
+    }
+    thaiMonthNames().forEach((name, i) => {
+      monthSelect.add(new Option(name, String(i + 1).padStart(2, '0')));
+    });
+  }
+  const [year, month] = currentMonthValue().split('-');
+  yearSelect.value = year;
+  monthSelect.value = month;
 }
 
-async function openThaiMonthFilter() {
-  const input = document.getElementById('my-filter-month');
-  const button = document.getElementById('btn-my-filter-month');
-  const currentYear = Number(String(input?.value || '').substring(0, 4)) || new Date().getFullYear();
-  const currentMonth = String(input?.value || '').substring(5, 7);
-  let selectedMonth = '';
-  let selectedYear = currentYear;
-  const monthsHtml = thaiMonthNames().map((name, index) => `
-    <button type="button"
-      class="time-picker-option ${String(index + 1).padStart(2, '0') === currentMonth ? 'selected' : ''}"
-      data-month="${String(index + 1).padStart(2, '0')}">
-      ${name}
-    </button>
-  `).join('');
-  await Swal.fire({
-    title: 'เลือกรายเดือน',
-    html: `
-      <input type="number" id="thai-month-year-input" class="swal2-input" value="${currentYear + 543}" min="2543" max="2643" step="1" style="margin:0 0 14px;width:100%;">
-      <div class="time-picker-grid">${monthsHtml}</div>
-    `,
-    showConfirmButton: false,
-    showCancelButton: true,
-    cancelButtonText: 'ยกเลิก',
-    width: 520,
-    didOpen: popup => {
-      popup.querySelectorAll('.time-picker-option').forEach(monthButton => {
-        monthButton.addEventListener('click', () => {
-          selectedMonth = monthButton.dataset.month || '';
-          selectedYear = Number(popup.querySelector('#thai-month-year-input')?.value) - 543;
-          Swal.close();
-        });
-      });
-    }
-  });
-
-  if (!selectedMonth || !input || !button) return;
-  if (!Number.isFinite(selectedYear)) return;
-  input.value = `${selectedYear}-${selectedMonth}`;
-  button.textContent = formatThaiMonthFilter(input.value);
-  filterMyBookings();
+function myBookingPeriod() {
+  return document.getElementById('my-filter-year').value + '-' + document.getElementById('my-filter-month').value;
 }
 
 async function openBookingTimePicker(inputId, buttonId, title) {
@@ -7437,10 +7408,6 @@ async function loadMyBookings() {
 }
 
 function resetMyBookingFilters() {
-  const day = document.getElementById('my-filter-day');
-  if (day?._flatpickr) day._flatpickr.clear();
-  else if (day) day.value = '';
-
   document.getElementById('my-filter-status').value = '';
   document.getElementById('my-filter-permission-sent').value = '';
   document.getElementById('my-filter-department').value = '';
@@ -7451,14 +7418,13 @@ function resetMyBookingFilters() {
 
 async function filterMyBookings() {
   const q = document.getElementById('my-search').value.toLowerCase();
-  const day = document.getElementById('my-filter-day')?.value || '';
-  const month = document.getElementById('my-filter-month')?.value || '';
+  const month = myBookingPeriod();
   const status = document.getElementById('my-filter-status')?.value || '';
   const permissionSent = document.getElementById('my-filter-permission-sent')?.value || '';
   const department = document.getElementById('my-filter-department')?.value || '';
 
   const rows = await loadMonthRows(month);
-  if (APP.currentPage !== 'my-bookings' || month !== document.getElementById('my-filter-month').value) return;
+  if (APP.currentPage !== 'my-bookings' || month !== myBookingPeriod()) return;
   APP.monthRows = rows;
   renderMyBookings(rows.filter(b => {
     const usageDate = String(b['วันที่เริ่ม'] || '').substring(0, 10);
@@ -7469,7 +7435,6 @@ async function filterMyBookings() {
       String(b['วัตถุประสงค์'] || '').toLowerCase().includes(q) ||
       String(b['ทะเบียนรถ'] || '').toLowerCase().includes(q) ||
       String(b.ID || '').toLowerCase().includes(q);
-    const dayOk = !day || usageDate === day;
     const monthOk = !month || usageDate.substring(0, 7) === month;
       const statusOk = status === '__ACTION_REQUIRED__'
         ? b['สถานะ'] === 'รออนุมัติ' ||
@@ -7481,7 +7446,7 @@ async function filterMyBookings() {
     const permissionSentOk = !permissionSent ||
       (permissionSent === 'sent' && isPermissionSent) ||
       (permissionSent === 'unsent' && !isPermissionSent);
-    return searchOk && dayOk && monthOk && statusOk && departmentOk && permissionSentOk;
+    return searchOk && monthOk && statusOk && departmentOk && permissionSentOk;
   }));
 }
 
