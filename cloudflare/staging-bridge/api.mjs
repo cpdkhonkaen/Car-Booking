@@ -24,7 +24,7 @@ const guestMethods = new Set(['getInitialData','getSessionUser','logoutSession']
 const methods = new Set([...reads,'getSessionUser','loginWithPassword','logoutSession','cloudUsage','adminAccounts',
   ...accountWrites,
   'requestCancelBooking','requestEditBookingDateTime','saveBooking','printVehiclePermissionForm',
-  'approveBooking','rejectBooking','changeBookingStatus','toggleVehicleRequestSentStatus',
+  'approveBooking','rejectBooking','changeBookingStatus','toggleVehicleRequestSentStatus','editBookingBooker',
   'applyEditBookingDateTimeRequest','clearEditBookingDateTimeRequest','assignDriver',
   'saveVehicle','updateVehicle','deleteVehicle','saveDriver','updateDriver','deleteDriver',
   'updateDriverLeave','updateDriverStatus','readSystemSettings','saveSystemNotifications']);

@@ -28,6 +28,41 @@ function _systemSettingsResponse_(payload) {
     .setMimeType(ContentService.MimeType.JSON);
 }
 
+function _editBookingBooker_(id, fields, previous) {
+  const keys = ['ชื่อผู้จอง', 'ตำแหน่ง', 'กลุ่มงาน'];
+  const values = keys.map(k => typeof fields?.[k] === 'string' ? fields[k].trim() : '');
+  if (typeof id !== 'string' || !id || values.some(v => !v || v.length > 200 || /[<>\x00-\x1f]|^=/.test(v))) {
+    return {success:false, message:'กรุณากรอกข้อมูลทั้ง 3 ช่องให้ถูกต้อง ช่องละไม่เกิน 200 ตัวอักษร'};
+  }
+  return _withScriptLock_(function() {
+    const found = _findRowById_(SHEET_BOOKINGS, id);
+    if (!found) return {success:false, message:'ไม่พบรายการจอง'};
+    const booking = found.obj;
+    if (keys.some(k => String(booking[k] ?? '') !== previous?.[k])) {
+      return {success:false, message:'ข้อมูลผู้จองมีการเปลี่ยนแปลง กรุณาโหลดหน้าใหม่ก่อนแก้ไข'};
+    }
+    _d1Write_([{
+      sql:'UPDATE bookings SET "ชื่อผู้จอง" = ?, "ตำแหน่ง" = ?, "กลุ่มงาน" = ? WHERE source_row = CAST(? AS INTEGER)',
+      params:values.concat(String(found.rowIndex))
+    }]);
+    const saved = {};
+    keys.forEach((k,i) => { saved[k] = values[i]; });
+    const warnings = [];
+    if (booking['สถานะ'] === STATUS_APPROVED) {
+      try {
+        const event = booking['Calendar Event ID'] && _bookingCalendar_().getEventById(booking['Calendar Event ID']);
+        if (!event) throw Error('Missing event');
+        const updated = Object.assign({}, booking, saved);
+        event.setDescription(_bookingEventDescription_(updated));
+      } catch (err) {
+        warnings.push('ยังอัปเดต Google Calendar ไม่สำเร็จ');
+      }
+      if (_backupBookingAfterApproval_(id) === false) warnings.push('ระบบจะลองสำรองข้อมูลลงชีตอีกครั้งในรอบถัดไป');
+    }
+    return {success:true, saved, message:warnings.join(' ')};
+  });
+}
+
 // Deliberately separate from the JSONP API. Session tokens and edits stay in the POST body.
 function doPost(e) {
   try {
@@ -59,6 +94,10 @@ function doPost(e) {
     }
     if (r.cloudUser) {
       if (!['Admin','User'].includes(r.cloudUser.role)) throw Error();
+      if (r.action === 'editBookingBooker') {
+        if (r.cloudUser.role !== 'Admin') throw Error('ไม่มีสิทธิ์แก้ไขข้อมูลผู้จอง');
+        return _systemSettingsResponse_({ok:true,d1:true,result:_editBookingBooker_(...r.args)});
+      }
       if (r.action === 'leaveEffects' && r.cloudUser.role === 'Admin') {
         r.bookings.forEach(_deleteBookingCalendarEvent_);
         _notifyAdminDriverLeaveConflict_(r.driver,r.bookings,r.periods);

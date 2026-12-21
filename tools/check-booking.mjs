@@ -75,6 +75,36 @@ assert.equal(initial.bookings[0].เวลาออก,'10:00');
 assert.equal(initial.badge.actions,2);
 assert.equal(initial.bookings[0].source_row,undefined);
 assert.equal(count,6);
+assert.equal((await send({fn:'editBookingBooker',authToken:'valid',args:['BK1',{role:'Admin'}]})).status,403);
+{
+  const test = new DatabaseSync(':memory:');
+  test.exec(`CREATE TABLE bookings(source_row INTEGER, ID TEXT, ชื่อผู้จอง TEXT, ตำแหน่ง TEXT, กลุ่มงาน TEXT, สถานะ TEXT, "Calendar Event ID" TEXT);
+    INSERT INTO bookings VALUES(2,'BK1','เดิม','ก','ข','อนุมัติแล้ว','event1'),(3,'BK2','เดิม','ก','ข','รออนุมัติ','')`);
+  const lookup = id => test.prepare('SELECT * FROM bookings WHERE ID=?').get(id);
+  let description,backup;
+  const gas = {
+    SHEET_BOOKINGS:'Bookings', STATUS_APPROVED:'อนุมัติแล้ว', _withScriptLock_:fn=>fn(),
+    _findRowById_:(_,id)=>({rowIndex:lookup(id).source_row,obj:lookup(id)}),
+    _d1Write_:([{sql,params}])=>assert.equal(test.prepare(sql).run(...params).changes,1),
+    _bookingCalendar_:()=>({getEventById:id=>id==='event1' && {setDescription:v=>description=v}}),
+    _bookingEventDescription_:b=>b.ชื่อผู้จอง, _backupBookingAfterApproval_:id=>backup=id
+  };
+  runInNewContext(readFileSync('apps-script/system-settings.gs','utf8'),gas);
+  const edit = gas._editBookingBooker_;
+  const before = lookup('BK1');
+  const changes = {ชื่อผู้จอง:'ใหม่',ตำแหน่ง:'ค',กลุ่มงาน:'ง'};
+  assert.equal(edit('BK1',{...changes,ตำแหน่ง:'   '},before).success,false);
+  assert.equal(edit('BK1',{...changes,สถานะ:'ยกเลิกการจอง'},before).success,true);
+  assert.deepEqual({...lookup('BK1')},{...before,...changes});
+  assert.equal(description,'ใหม่');
+  assert.equal(backup,'BK1');
+  assert.equal(edit('BK1',changes,before).success,false);
+  assert.equal(lookup('BK2').ชื่อผู้จอง,'เดิม');
+  assert.equal(edit('BK2',changes,lookup('BK2')).success,true);
+  assert.equal(lookup('BK2').สถานะ,'รออนุมัติ');
+  assert.equal(backup,'BK1');
+  test.close();
+}
 db.close();
 rmSync(file);rmSync(dir,{recursive:true});
 const html=readFileSync('index.html','utf8');

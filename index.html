@@ -5140,7 +5140,7 @@ const calendarCache = new Map();
 const DATA_MUTATION_FUNCTIONS = new Set([
   'saveVehicle', 'updateVehicle', 'deleteVehicle',
   'saveDriver', 'updateDriver', 'updateDriverLeave', 'updateDriverStatus', 'deleteDriver',
-  'saveBooking', 'approveBooking', 'rejectBooking', 'requestCancelBooking',
+  'saveBooking', 'editBookingBooker', 'approveBooking', 'rejectBooking', 'requestCancelBooking',
   'requestEditBookingDateTime', 'applyEditBookingDateTimeRequest', 'clearEditBookingDateTimeRequest',
   'changeBookingStatus', 'toggleVehicleRequestSentStatus', 'assignDriver', 'normalizeDriverStatuses',
   'syncApprovedBookingsToCalendar',
@@ -6478,6 +6478,71 @@ function canRequestEditBookingDateTime(b) {
   return b['สถานะ'] !== 'ไม่อนุมัติ' && b['สถานะ'] !== 'ยกเลิกการจอง';
 }
 
+function bookerEditButton(b) {
+  if (APP.currentUser?.role !== 'Admin' || !b?.ID) return '';
+  return `<button type="button" class="btn btn-outline-primary btn-sm my-1" data-edit-booker="${escapeAttr(b.ID)}">
+    <i class="bi bi-pencil-square"></i> แก้ไขข้อมูลผู้จอง</button>`;
+}
+
+async function editBookingBooker(b, detailList) {
+  if (APP.currentUser?.role !== 'Admin' || !b?.ID) return;
+  const keys = ['ชื่อผู้จอง','ตำแหน่ง','กลุ่มงาน'];
+  const previous = Object.fromEntries(keys.map(k => [k, String(b[k] ?? '')]));
+  const fields = keys.map((key,i) => {
+    const source = [null,'f-position','f-department'][i];
+    const options = source ? Array.from(document.getElementById(source).options)
+      .filter(o => o.value).map(o => `<option value="${escapeAttr(o.value)}"></option>`).join('') : '';
+    return `<div class="mb-3 text-start">
+      <label class="form-label" for="booker-edit-${i}">${key}</label>
+      <input class="form-control" id="booker-edit-${i}" maxlength="200" required
+        value="${escapeAttr(previous[key])}" ${source ? `list="booker-options-${i}"` : ''}>
+      ${source ? `<datalist id="booker-options-${i}">${options}</datalist>` : ''}
+    </div>`;
+  });
+  const result = await Swal.fire({
+    titleText: 'แก้ไขข้อมูลผู้จอง ' + b.ID,
+    html: fields.join('') + '<small>สถานะการจองจะคงเดิม</small>',
+    confirmButtonText:'บันทึก', cancelButtonText:'ยกเลิก', showCancelButton:true,
+    confirmButtonColor:'#1565c0', focusConfirm:false, showLoaderOnConfirm:true,
+    allowOutsideClick:() => !Swal.isLoading(), allowEscapeKey:() => !Swal.isLoading(),
+    preConfirm: async () => {
+      const changes = {};
+      for (const [i,key] of keys.entries()) {
+        const input = document.getElementById('booker-edit-' + i);
+        changes[key] = input.value.trim();
+        if (!changes[key] || /[<>\x00-\x1f]|^=/.test(changes[key])) {
+          Swal.showValidationMessage('กรุณากรอก' + key + 'ให้ถูกต้อง');
+          input.focus();
+          return false;
+        }
+      }
+      if (keys.every(k => changes[k] === previous[k])) {
+        Swal.showValidationMessage('ข้อมูลยังเหมือนเดิม');
+        return false;
+      }
+      try {
+        const response = await gasCall('editBookingBooker', String(b.ID), changes, previous);
+        if (!response?.success) throw Error(response?.message || 'บันทึกไม่สำเร็จ');
+        return response;
+      } catch (err) {
+        Swal.showValidationMessage(escapeAttr(err.message));
+        return false;
+      }
+    }
+  });
+  if (result.isConfirmed) {
+    Object.assign(b, result.value.saved);
+    if (APP.currentPage === 'admin') renderAdminBookings(filterAdminBookingsFromCache());
+    else if (APP.currentPage === 'my-bookings') loadMyBookings();
+    else if (APP.currentPage === 'driver-schedule') loadDriverSchedule();
+    else refreshCurrentPage();
+    const warning = result.value.message;
+    await Swal.fire({icon:warning?'warning':'success', title:'บันทึกข้อมูลผู้จองแล้ว',
+      text:warning || '', timer:warning ? undefined : 1300, showConfirmButton:!!warning});
+  }
+  if (detailList && APP.currentUser?.role === 'Admin') showBookingDetailModal(detailList);
+}
+
 function showBookingDetailModal(bookings) {
   const list = Array.isArray(bookings) ? bookings.filter(Boolean) : [bookings].filter(Boolean);
   if (!list.length) return;
@@ -6487,12 +6552,16 @@ function showBookingDetailModal(bookings) {
   const html = list.map((booking, index) => `
     ${list.length > 1 ? `<div style="font-weight:800;color:#0d47a1;margin:0 0 6px;">รายการที่ ${index + 1}: ${escapeAttr(booking.ID || '-')}</div>` : ''}
     ${bookingDetailHtml(booking)}
+    ${bookerEditButton(booking)}
   `).join('<hr style="border:none;border-top:1px solid #e2e8f0;margin:14px 0;">');
 
   Swal.fire({
     title,
     html,
     customClass: { popup: 'booking-detail-swal' },
+    didOpen: popup => popup.querySelectorAll('[data-edit-booker]').forEach(button => {
+      button.onclick = () => editBookingBooker(list.find(b => String(b.ID) === button.dataset.editBooker), list);
+    }),
     showDenyButton: showCancelRequest,
     denyButtonText: '<i class="bi bi-x-circle-fill"></i> ขอยกเลิกการจอง',
     denyButtonColor: '#c62828',
@@ -8022,6 +8091,10 @@ function renderAdminStatusControl(b) {
 
 function renderAdminBookings(list) {
   const tbody = document.getElementById('admin-bookings-body');
+  tbody.onclick = event => {
+    const button = event.target.closest('[data-edit-booker]');
+    if (button) editBookingBooker(list.find(b => String(b.ID) === button.dataset.editBooker));
+  };
   tbody.innerHTML = list.length
     ? list.map(b => {
         const cancelReason = adminCancelReasonText(b);
@@ -8035,9 +8108,10 @@ function renderAdminBookings(list) {
           <td data-label="รหัส"><code style="font-size:11px;">${b.ID}</code></td>
           <td data-label="วันที่จอง">${formatDate(b['วันที่จอง'])}</td>
           <td data-label="ผู้จอง" class="admin-booker-col">
-            <strong>${b['ชื่อผู้จอง'] || '-'}</strong><br>
-            <small style="color:#64748b;">${b['กลุ่มงาน'] || '-'}</small><br>
+            <strong>${escapeAttr(b['ชื่อผู้จอง'] || '-')}</strong><br>
+            <small style="color:#64748b;">${escapeAttr(b['กลุ่มงาน'] || '-')}</small><br>
             <span class="admin-booker-phone"><i class="bi bi-telephone-fill"></i>${formatPhone(b['เบอร์โทร']) || '-'}</span>
+            <div>${bookerEditButton(b)}</div>
           </td>
           <td data-label="วันที่ใช้งาน" class="admin-use-date-col">
             <div class="admin-use-date-lines">
