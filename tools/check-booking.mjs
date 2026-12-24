@@ -175,7 +175,7 @@ const registration={
   async showNotification(title,options){messages.push({title,options})}
 };
 runInNewContext(readFileSync('sw.js','utf8'),{
-  URL,self:{registration,addEventListener:(name,fn)=>{listeners[name]=fn}},
+  URL,self:{registration,clients:{openWindow:async url=>url},addEventListener:(name,fn)=>{listeners[name]=fn}},
   async fetch(url,opts){
     assert.equal(opts.credentials,'include');
     assert.equal(JSON.parse(opts.body).fn,'checkBookingPush');
@@ -189,4 +189,11 @@ for(pushStatus of [401,403,503,200]){
   assert.equal(messages.length,pushStatus===200?1:0);
 }
 assert.equal(messages[0].options.tag,'car-booking-new');
+assert.equal(messages[0].options.actions[0].title,'ดูรายการจอง');
+for(const action of ['','view-bookings']){
+  let task,closed=false;
+  listeners.notificationclick({action,notification:{tag:'car-booking-new',close(){closed=true}},waitUntil(p){task=p}});
+  assert.equal(await task,registration.scope+'?booking-notifications=1');
+  assert.equal(closed,true);
+}
 console.log('Concurrency, date boundaries, D1 reads, auth, CORS, inline scripts and 10:1 dedup passed.');

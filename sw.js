@@ -21,13 +21,14 @@ self.addEventListener('push', event => {
     if(!response.ok||!(await response.json()).result?.enabled)return;
     await self.registration.showNotification('มีรายการจองรถใหม่',{
       body:'แตะเพื่อดูรายการรออนุมัติ',tag:'car-booking-new',
+      actions:[{action:'view-bookings',title:'ดูรายการจอง'}],
       icon:new URL('icons/app-192.png',self.registration.scope).href
     });
   })().catch(()=>{}));
 });
 
 self.addEventListener('notificationclick',event=>{
-  if(event.notification.tag!=='car-booking-new')return;
+  if(event.notification.tag!=='car-booking-new'||(event.action&&event.action!=='view-bookings'))return;
   event.notification.close();
   event.waitUntil(self.clients.openWindow(new URL('?booking-notifications=1',self.registration.scope).href));
 });
