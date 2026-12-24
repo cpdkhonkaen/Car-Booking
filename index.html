@@ -4271,6 +4271,7 @@
         onclick="setLoginPasswordVisible(document.getElementById('login-password').type === 'password')"><i class="bi bi-eye" aria-hidden="true"></i></button>
     </div>
     <button type="submit" class="login-button" id="login-button">เข้าสู่ระบบ</button>
+    <div class="small mt-3 text-secondary">User และ Admin จะอยู่ในระบบได้นาน 30 วัน<br>หากใช้เครื่องร่วมกัน กรุณาออกจากระบบหลังใช้งาน</div>
     <div class="login-error" id="login-error"></div>
     <button type="button" class="login-install" data-install-app hidden>ติดตั้งแอป</button>
   </form>
@@ -5739,6 +5740,67 @@ function displayBadge(actionRequired,unassigned) {
   if (dot) dot.style.display = total > 0 ? '' : 'none';
 }
 
+function pushSupported() {
+  return 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+}
+
+async function stopBookingPush() {
+  if (!pushSupported()) return;
+  const registration = await navigator.serviceWorker.getRegistration();
+  if (!registration) return;
+  const subscription = await registration.pushManager.getSubscription();
+  await subscription?.unsubscribe();
+  for (const n of await registration.getNotifications({tag:'car-booking-new'})) n.close();
+}
+
+async function configureBookingPush(button) {
+  if (APP.currentUser?.role !== 'Admin') return;
+  if (!pushSupported()) {
+    button.textContent = 'อุปกรณ์นี้ยังไม่รองรับ Web Push';
+    button.disabled = true;
+    return;
+  }
+  const reg = await navigator.serviceWorker.getRegistration();
+  if (!reg?.active) {
+    button.textContent = 'กรุณาโหลดหน้าใหม่เพื่อเปิดแจ้งเตือน';
+    return;
+  }
+  let subscription = await reg.pushManager.getSubscription();
+  const status = button.parentElement.querySelector('#booking-push-status');
+  let enabled = subscription && (await gasCall('bookingPush','status',subscription.endpoint)).enabled;
+  const paint = () => {
+    button.textContent = enabled ? 'ปิดแจ้งเตือนการจองใหม่บนเครื่องนี้' : 'เปิดแจ้งเตือนการจองใหม่บนเครื่องนี้';
+    button.disabled = false;
+  };
+  paint();
+  button.onclick = async () => {
+    if (APP.currentUser?.role !== 'Admin') return;
+    button.disabled = true;
+    try {
+      if (enabled) {
+        await gasCall('bookingPush','disable');
+        await stopBookingPush();
+        subscription = null;
+        enabled = false;
+      } else {
+        if (await Notification.requestPermission() !== 'granted')
+          throw Error('กรุณาอนุญาตการแจ้งเตือนในการตั้งค่าเว็บไซต์');
+        const {publicKey} = await gasCall('bookingPush','key');
+        if (!publicKey) throw Error('ระบบแจ้งเตือนยังไม่พร้อมใช้งาน');
+        const bytes = Uint8Array.from(atob(publicKey.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0));
+        subscription ||= await reg.pushManager.subscribe({userVisibleOnly:true, applicationServerKey:bytes});
+        enabled = (await gasCall('bookingPush','enable',subscription.endpoint)).enabled;
+        if (!enabled) throw Error('บริการแจ้งเตือนของเบราว์เซอร์นี้ยังไม่รองรับ');
+      }
+      paint();
+      status.textContent = enabled ? 'เปิดการแจ้งเตือนแล้ว' : 'ปิดการแจ้งเตือนแล้ว';
+    } catch (err) {
+      paint();
+      status.textContent = err.message;
+    }
+  };
+}
+
 async function showNotifications() {
   showLoading();
   const bookings = await loadBookings(null, true);
@@ -5764,15 +5826,21 @@ async function showNotifications() {
           <div><strong>รออนุมัติ:</strong> ${pending} รายการ</div>
           <div><strong>ขอแก้ไขวัน/เวลา:</strong> ${editRequests} รายการ</div>
           <div><strong>อนุมัติแล้วแต่ยังไม่มีคนขับ:</strong> ${unassigned} รายการ</div>
-        </div>`,
-      showCancelButton: hasAction,
+        </div>
+        <button type="button" class="btn btn-outline-primary mt-3" id="booking-push-toggle" disabled>กำลังตรวจสอบการแจ้งเตือน...</button>
+        <div id="booking-push-status" role="status" class="small mt-2"></div>`,
+      didOpen: popup => {
+        const button = popup.querySelector('#booking-push-toggle');
+        configureBookingPush(button).catch(err => { button.textContent = err.message; });
+      },
+      showCancelButton: true,
       showConfirmButton: hasAction,
       confirmButtonText: 'ไปหน้าอนุมัติ',
       confirmButtonColor: '#1565c0',
       cancelButtonText: 'ปิด',
     });
 
-    if (!result.isConfirmed) return;
+    if (!result.isConfirmed || APP.currentUser?.role !== 'Admin') return;
     if (pending > 0 || editRequests > 0) {
       navigate('admin');
       setTimeout(() => {
@@ -5833,6 +5901,7 @@ function storeTabSession() {
 }
 
 function clearStoredAuthSession({forgetDevice=true}={}) {
+  if (forgetDevice && APP.currentUser?.role === 'Admin') stopBookingPush().catch(()=>{});
   if(forgetDevice)setRememberDevice(false);
   document.getElementById('cloud-password')?.reset();
   document.querySelector('#cloud-password select')?.replaceChildren();
@@ -5883,7 +5952,7 @@ function gasCall(fn, ...args) {
   if (read && pendingReads.has(key)) return pendingReads.get(key);
   const range = fn === 'getInitialData' ? args.shift() :
     ['loginWithPassword','getSessionUser','resumeSession'].includes(fn) ? monthWindow() : undefined;
-  const useCookie=['loginWithPassword','resumeSession','logoutSession'].includes(fn);
+  const useCookie=['loginWithPassword','resumeSession','logoutSession','bookingPush'].includes(fn);
   const task = fetch(BOOKING_API,{
     method:'POST', credentials:useCookie?'include':'omit', redirect:'error', cache:'no-store',
     keepalive:fn==='logoutSession',
@@ -6953,8 +7022,14 @@ function showAppScreen() {
 
 async function openAppHome() {
   applyCurrentUser();
+  if (APP.currentUser.role !== 'Admin') stopBookingPush().catch(()=>{});
   activatePage('calendar');
   showAppScreen();
+  if (new URLSearchParams(location.search).has('booking-notifications') && APP.currentUser.role === 'Admin') {
+    history.replaceState(null,'',location.pathname);
+    navigate('admin');
+    return;
+  }
   if(APP.currentUser.role!=='Guest')filterVehicles();
   renderCalendar();
 }

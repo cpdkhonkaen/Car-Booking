@@ -166,4 +166,27 @@ assert.equal(restores,1);
 assert.equal(initialLoaded,true);
 assert.equal(restoreContext.APP.currentUser.role,'User');
 assert.equal(restoreContext.sessionStorage.getItem('vehicleBookingAuthToken'),'synthetic-tab-session');
+// A queued push must be checked against the current browser session at delivery.
+const listeners={},messages=[];
+let pushStatus=401;
+const registration={
+  scope:origin+'/Car-Booking/',
+  pushManager:{async getSubscription(){return {endpoint:'https://fcm.googleapis.com/fcm/send/mock'}}},
+  async showNotification(title,options){messages.push({title,options})}
+};
+runInNewContext(readFileSync('sw.js','utf8'),{
+  URL,self:{registration,addEventListener:(name,fn)=>{listeners[name]=fn}},
+  async fetch(url,opts){
+    assert.equal(opts.credentials,'include');
+    assert.equal(JSON.parse(opts.body).fn,'checkBookingPush');
+    return Response.json({result:{enabled:pushStatus===200}},{status:pushStatus});
+  }
+});
+for(pushStatus of [401,403,503,200]){
+  let task;
+  listeners.push({waitUntil(p){task=p}});
+  await task;
+  assert.equal(messages.length,pushStatus===200?1:0);
+}
+assert.equal(messages[0].options.tag,'car-booking-new');
 console.log('Concurrency, date boundaries, D1 reads, auth, CORS, inline scripts and 10:1 dedup passed.');

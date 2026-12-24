@@ -1,6 +1,7 @@
 import {auth,config,accountLabels} from './accounts.mjs';
 import {fleet,fleetAction} from './fleet.mjs';
 import {usage} from './usage.mjs';
+import {notifyAdmins,pushSettings} from './push.mjs';
 const origin = 'https://cpdkhonkaen.github.io';
 const rememberedSessionName = '__Host-car-booking-session';
 const sessionTokenPattern = /^cb3\.[a-f0-9-]{72}$/;
@@ -22,7 +23,7 @@ const reads = new Set(['getInitialData','getBookings','getDrivers','getVehicles'
 const accountWrites = new Set(['changePassword','disableLegacyPasswords','createBookingAccount','deleteBookingAccount']);
 const guestMethods = new Set(['getInitialData','getSessionUser','logoutSession']);
 const methods = new Set([...reads,'getSessionUser','loginWithPassword','logoutSession','cloudUsage','adminAccounts',
-  ...accountWrites,
+  ...accountWrites,'bookingPush','checkBookingPush',
   'requestCancelBooking','requestEditBookingDateTime','saveBooking','printVehiclePermissionForm',
   'approveBooking','rejectBooking','changeBookingStatus','toggleVehicleRequestSentStatus','editBookingBooker',
   'applyEditBookingDateTimeRequest','clearEditBookingDateTimeRequest','assignDriver',
@@ -123,7 +124,7 @@ export async function api(request,env,ctx){
     const fn=resume?'getSessionUser':action;
     if(!methods.has(fn)||!Array.isArray(args)||args.length>8 ||
         (range!==undefined&&!validRange(range)) || (fn==='getInitialData'&&!range))return reply({ok:false},400);
-    const authToken=resume?rememberedToken(request):suppliedToken;
+    const authToken=resume||fn==='checkBookingPush'?rememberedToken(request):suppliedToken;
     if(fn!=='loginWithPassword' && (!authToken||typeof authToken!=='string')){
       if(resume)return reply({ok:false,error:'เบราว์เซอร์ไม่มีเซสชันที่จดจำไว้'},401,rememberedCookie());
       return reply({ok:false},401);
@@ -148,6 +149,13 @@ export async function api(request,env,ctx){
       }
       if(fn==='readSystemSettings')return reply({ok:true,result:await syncSettings(env,signed)});
       if(env.BRIDGE_READ_ONLY==='1'&&fn!=='readSystemSettings')return reply({ok:false,error:'ระบบปิดปรับปรุง'},503);
+      if(fn==='bookingPush'||fn==='checkBookingPush'){
+        if(!admin||authToken!==rememberedToken(request))return reply({ok:false,error:'กรุณาอนุญาตคุกกี้และล็อกอินเป็น Admin บนอุปกรณ์นี้'},403);
+        const result=fn==='checkBookingPush'
+          ?await pushSettings(env,authToken,'status',args[0])
+          :await pushSettings(env,authToken,args[0],args[1]);
+        return reply({ok:true,result});
+      }
       if(fleetAction(fn)){
         const result=await fleet(env.DB,fn,args,async(driver,rows,periods)=>{
           const task=signed({action:'leaveEffects',driver,bookings:rows.map(display),periods}).then(r=>{if(!r.ok)throw Error('Calendar')});
@@ -167,10 +175,16 @@ export async function api(request,env,ctx){
       ?{ok:true,d1:true,result:session.result||{success:true,user,apiVersion:'2026-07-12-auth-v2'}}
       :await signed({action:fn,args});
     if(!payload.ok)return reply({ok:false,error:payload.error||payload.message},403);
+    if(fn==='saveBooking'&&payload.result?.success===true&&payload.result.bookingId){
+      const task=notifyAdmins(env).catch(()=>console.warn('Booking push failed'));
+      if(ctx)ctx.waitUntil(task);else await task;
+    }
     if(resume)payload.result.authToken=authToken;
     let cookie;
     if(fn==='logoutSession')cookie=rememberedCookie();
     if(fn==='loginWithPassword'&&payload.result?.success){
+      const old=rememberedToken(request);
+      if(old&&env.BOOKING_VAPID)await pushSettings(env,old,'disable');
       const {authToken,expiresAt}=payload.result;
       cookie=args[1]===true&&sessionTokenPattern.test(authToken)&&Number.isFinite(expiresAt)
         ?rememberedCookie(authToken,Math.max(0,Math.floor((expiresAt-Date.now())/1000)))

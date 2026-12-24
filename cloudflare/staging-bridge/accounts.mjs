@@ -46,6 +46,13 @@ function accountsReady(users, entries) {
   return users.length === 3 && users.filter(u => u.role === 'Admin').length === 2 &&
     users.every(u => entries.some(e => keyOf(e.user) === keyOf(u)));
 }
+export function currentProfile(cfg,row){
+  if(!row)return;
+  const profile=JSON.parse(row.profile);
+  const active=activeEntries(cfg.credentials||[],cfg.cloudPasswordsOnly);
+  const entry=active.find(e=>keyOf(e.user)===keyOf(profile));
+  if((!Array.isArray(cfg.cloudPasswordsOnly)||entry)&&(entry?.version||'')===row.version)return profile;
+}
 export async function auth(env,request,cfg,legacy,fn,args,token){
   const db=env.DB, now=Date.now(), savedEntries=cfg.credentials||[];
   const enabledIds=cfg.cloudPasswordsOnly;
@@ -76,7 +83,8 @@ export async function auth(env,request,cfg,legacy,fn,args,token){
     await limit();
     const user=await check(args[0]);
     if(!user)return {result:failed};
-    const authToken='cb3.'+crypto.randomUUID()+crypto.randomUUID(), expiresAt=now+43200000;
+    const authToken='cb3.'+crypto.randomUUID()+crypto.randomUUID();
+    const expiresAt=now+(legacyRole(user)?30*86400000:12*3600000);
     await db.prepare('INSERT INTO app_sessions VALUES(?,?,?,?)').bind(await digest(authToken),JSON.stringify(user),expiresAt,lookup(user)?.version||'').run();
     return {result:{success:true,user,authToken,expiresAt,apiVersion:'2026-07-12-auth-v2'}};
   }
@@ -88,10 +96,7 @@ export async function auth(env,request,cfg,legacy,fn,args,token){
       return {result:{success:true}};
     }
     const row=await db.prepare('SELECT profile,version FROM app_sessions WHERE digest=? AND expires>?').bind(hash,now).first();
-    if(row){
-      const profile=JSON.parse(row.profile);
-      if((!cloudOnly || lookup(profile)) && (lookup(profile)?.version||'')===row.version)user=profile;
-    }
+    user=currentProfile(cfg,row);
   }else{
     if (cloudOnly) return fn === 'logoutSession' ? {result:{success:true}} : {};
     const p=await call(fn==='logoutSession'?fn:'getSessionUser',[],token);

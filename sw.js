@@ -3,9 +3,33 @@ const cachePrefix = `car-booking-offline:${self.registration.scope}:`;
 const cacheName = `${cachePrefix}v1`;
 
 self.addEventListener('install', event => {
+  event.waitUntil(self.skipWaiting());
   event.waitUntil(caches.open(cacheName).then(cache => {
     return cache.add(new Request(offlinePage, { cache: 'reload' }));
   }));
+});
+
+self.addEventListener('push', event => {
+  event.waitUntil((async()=>{
+    const subscription=await self.registration.pushManager.getSubscription();
+    if(!subscription)return;
+    const response=await fetch('https://car-booking-production-bridge.cpd-khonkaen-car-booking.workers.dev/api',{
+      method:'POST',credentials:'include',redirect:'error',cache:'no-store',
+      headers:{'Content-Type':'text/plain;charset=UTF-8'},
+      body:JSON.stringify({fn:'checkBookingPush',args:[subscription.endpoint]})
+    });
+    if(!response.ok||!(await response.json()).result?.enabled)return;
+    await self.registration.showNotification('มีรายการจองรถใหม่',{
+      body:'แตะเพื่อดูรายการรออนุมัติ',tag:'car-booking-new',
+      icon:new URL('icons/app-192.png',self.registration.scope).href
+    });
+  })().catch(()=>{}));
+});
+
+self.addEventListener('notificationclick',event=>{
+  if(event.notification.tag!=='car-booking-new')return;
+  event.notification.close();
+  event.waitUntil(self.clients.openWindow(new URL('?booking-notifications=1',self.registration.scope).href));
 });
 
 self.addEventListener('activate', event => {
