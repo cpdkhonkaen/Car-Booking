@@ -199,19 +199,20 @@
     }
 
     .login-card {
-      width: min(100%, 480px);
+      width: min(100%, 384px);
       background: #ffffff;
       border-radius: 8px;
+      border: 1px solid transparent;
       border-top: 5px solid var(--primary);
-      padding: 38px 40px 40px;
+      padding: 28px 32px 32px;
       text-align: center;
       box-shadow: 0 28px 70px rgba(13, 71, 161, 0.18);
     }
 
     .login-logo {
-      width: 116px;
-      height: 116px;
-      margin: 0 auto 22px;
+      width: 96px;
+      height: 96px;
+      margin: 0 auto 20px;
       display: flex;
       align-items: center;
       justify-content: center;
@@ -226,27 +227,27 @@
     .login-title {
       margin: 0 0 8px;
       color: var(--primary-dark);
-      font-size: 28px;
+      font-size: 24px;
       font-weight: 800;
-      line-height: 1.2;
+      line-height: 32px;
     }
 
     .login-office {
-      margin-bottom: 26px;
+      margin-bottom: 24px;
       color: #6b7280;
-      font-size: 22px;
+      font-size: 20px;
       font-weight: 500;
-      line-height: 1.35;
+      line-height: 28px;
     }
 
     .login-input {
       width: 100%;
-      height: 58px;
+      height: 54px;
       border: 1px solid #d1d5db;
       border-radius: 7px;
       padding: 0 18px;
       text-align: center;
-      font-size: 22px;
+      font-size: 18px;
       letter-spacing: 2px;
       color: #111827;
       outline: none;
@@ -265,14 +266,14 @@
 
     .login-button {
       width: 100%;
-      height: 64px;
-      margin-top: 20px;
+      height: 52px;
+      margin-top: 16px;
       border: 0;
       border-radius: 7px;
       background: var(--primary);
       color: #ffffff;
-      font-size: 24px;
-      font-weight: 800;
+      font-size: 18px;
+      font-weight: 700;
       box-shadow: 0 10px 18px rgba(13, 71, 161, 0.24);
       transition: var(--transition);
     }
@@ -288,6 +289,8 @@
       transform: none;
     }
 
+    .login-error:empty { display: none; }
+    .login-card .login-install { margin-top: 16px; }
     .login-error {
       min-height: 22px;
       margin-top: 12px;
@@ -325,20 +328,15 @@
     #install-help::backdrop { background: rgba(10, 30, 62, 0.6); }
     #install-help h2 { font-size: 1.35rem; }
 
-    @media (max-width: 576px) {
+    @media (max-width: 639px) {
       .login-card {
-        padding: 30px 22px 32px;
-      }
-      .login-title {
-        font-size: 24px;
+        padding: 16px 20px 20px;
       }
       .login-office {
-        font-size: 18px;
+        font-size: clamp(16px, 5vw, 20px);
       }
-      .login-input,
-      .login-button {
-        height: 56px;
-        font-size: 20px;
+      .login-input::placeholder {
+        letter-spacing: 1px;
       }
     }
 
