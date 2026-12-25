@@ -1,5 +1,10 @@
 import {digest} from './accounts.mjs';
 
+export function thaiFiscalYear(now=Date.now()){
+  const bangkok=new Date(now+7*3600000);
+  return bangkok.getUTCFullYear()+543+(bangkok.getUTCMonth()>=9?1:0);
+}
+
 // D1 contains both spreadsheet serials and ISO dates. Use the same conversion as the calendar.
 const yearSql = `strftime('%Y',CASE WHEN typeof(วันที่เริ่ม) IN ('integer','real')
   THEN date(วันที่เริ่ม+2415018.5) ELSE date(วันที่เริ่ม) END,'start of month','+3 months')`;
@@ -21,9 +26,10 @@ async function snapshot(db){
 const fingerprint=rows=>digest(JSON.stringify(rows));
 export async function bookingYears(db){
   const {years}=await snapshot(db);
+  const current=thaiFiscalYear();
   return Promise.all([...years.keys()].sort((a,b)=>b-a).map(async year=>{
     const rows=years.get(year);
-    return {year,count:rows.length,approved:rows.filter(r=>r.สถานะ==='อนุมัติแล้ว').length,
+    return {year,locked:year===current,future:year>current,count:rows.length,approved:rows.filter(r=>r.สถานะ==='อนุมัติแล้ว').length,
       pending:rows.filter(r=>r.สถานะ==='รออนุมัติ').length,revision:await fingerprint(rows)};
   }));
 }
@@ -31,6 +37,8 @@ export async function bookingYears(db){
 export async function deleteBookingYear(db,year,confirmation,revision){
   if(!Number.isSafeInteger(year)||year<2543||year>2643||confirmation!==String(year))
     return {success:false,message:'กรุณาพิมพ์ปีงบประมาณให้ตรงกับปีที่เลือก'};
+  if(year===thaiFiscalYear())
+    return {success:false,message:'ห้ามลบรายการจองของปีงบประมาณปัจจุบัน'};
   const changed={success:false,message:'รายการจองเปลี่ยนไป กรุณาตรวจสอบจำนวนรายการอีกครั้ง'};
   const {years,highest}=await snapshot(db);
   const rows=years.get(year);
@@ -39,9 +47,10 @@ export async function deleteBookingYear(db,year,confirmation,revision){
   const expected=JSON.stringify(rows.map(r=>[r.source_row,r.ID,r.สถานะ]));
   const remove=db.prepare(`WITH target AS MATERIALIZED (SELECT * FROM (${ordered}) WHERE yr=?)
     DELETE FROM bookings WHERE source_row IN (SELECT source_row FROM target)
+    AND ? <> strftime('%Y','now','+7 hours','start of month','+3 months')
     AND (SELECT json_group_array(json_array(source_row,ID,สถานะ)) FROM
       (SELECT * FROM target ORDER BY source_row))=? RETURNING source_row`)
-    .bind(String(year-543),expected);
+    .bind(String(year-543),String(year-543),expected);
   const batch=[remove];
   // Apps Script allocates max(BK number)+1. Retain only the counter, never the deleted booking fields.
   if(highest&&rows.includes(highest)){

@@ -265,25 +265,30 @@ async function reviewBookingYear(button) {
     const years = await gasCall('bookingYears');
     if (!active()) return;
     if (!years.length) return Swal.fire({icon:'info', title:'ไม่มีรายการจองให้ลบ'});
+    const locked = years.find(row => row.locked);
+    const available = years.filter(row => row.locked === false);
+    const notice = locked
+      ? `ปีงบประมาณ ${locked.year} เป็นปีปัจจุบัน ลบไม่ได้ (${locked.count} รายการ)`
+      : 'ไม่สามารถลบปีงบประมาณปัจจุบันได้';
+    if (!available.length) return Swal.fire({icon:'info', title:'ไม่มีปีที่ลบได้', text:notice});
     const period = year => `1 ต.ค. ${year - 1} – 30 ก.ย. ${year}`;
     const choice = await Swal.fire({
       title:'เลือกปีงบประมาณ', input:'select', inputPlaceholder:'เลือกปีงบประมาณ',
-      inputOptions:new Map(years.map(row => [String(row.year), `ปี ${row.year} · ${row.count} รายการ`])),
+      text:notice,
+      inputOptions:new Map(available.map(row => [String(row.year), `ปี ${row.year} · ${row.count} รายการ`])),
       inputValidator:value => value ? undefined : 'กรุณาเลือกปีงบประมาณ',
       showCancelButton:true, cancelButtonText:'ยกเลิก', confirmButtonText:'ตรวจสอบรายการ'
     });
     if (!choice.isConfirmed || !active()) return;
-    const item = years.find(row => String(row.year) === choice.value);
+    const item = available.find(row => String(row.year) === choice.value);
     if (!item) return;
     const {year,count,approved,pending,revision} = item;
-    const today = new Date(Date.now() + 7 * 3600000);
-    const fiscalYear = today.getUTCFullYear() + 543 + (today.getUTCMonth() >= 9 ? 1 : 0);
     const result = await Swal.fire({
       titleText:`ลบรายการจองปีงบประมาณ ${year}?`,
       html:`<div class="text-start">
         <p>วันเริ่มใช้รถ ${period(year)}</p>
         <p><strong>ทั้งหมด ${count} รายการ</strong><br>อนุมัติแล้ว ${approved} · รออนุมัติ ${pending} · อื่น ๆ ${count-approved-pending}</p>
-        ${year >= fiscalYear ? '<p class="alert alert-warning">ปีงบประมาณนี้ยังไม่สิ้นสุด การลบจะรวมถึงรายการที่จองล่วงหน้าไว้ด้วย</p>' : ''}
+        ${item.future ? '<p class="alert alert-warning">ปีงบประมาณนี้ยังไม่เริ่ม การลบจะรวมถึงรายการที่จองล่วงหน้าไว้ด้วย</p>' : ''}
         <p class="text-danger fw-bold">เมื่อลบแล้วจะกู้คืนจากหน้าเว็บไม่ได้</p>
         <label for="delete-year-confirm">พิมพ์ ${year} เพื่อยืนยันปีงบประมาณ</label>
         <input class="form-control mb-3" id="delete-year-confirm" autocomplete="off" maxlength="4" inputmode="numeric">
