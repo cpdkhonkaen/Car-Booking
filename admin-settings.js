@@ -255,3 +255,69 @@ async function loadCloudUsage(){
   }catch(e){info.textContent='อัปเดตไม่ได้ · '+e.message}
   finally{refresh.disabled=false}
 }
+
+async function reviewBookingYear(button) {
+  if (APP.currentUser?.role !== 'Admin' || button.disabled) return;
+  const token = APP.authToken;
+  const active = () => APP.currentPage === 'system-settings' && token === APP.authToken && APP.currentUser?.role === 'Admin';
+  button.disabled = true;
+  try {
+    const years = await gasCall('bookingYears');
+    if (!active()) return;
+    if (!years.length) return Swal.fire({icon:'info', title:'ไม่มีรายการจองให้ลบ'});
+    const period = year => `1 ต.ค. ${year - 1} – 30 ก.ย. ${year}`;
+    const choice = await Swal.fire({
+      title:'เลือกปีงบประมาณ', input:'select', inputPlaceholder:'เลือกปีงบประมาณ',
+      inputOptions:new Map(years.map(row => [String(row.year), `ปี ${row.year} · ${row.count} รายการ`])),
+      inputValidator:value => value ? undefined : 'กรุณาเลือกปีงบประมาณ',
+      showCancelButton:true, cancelButtonText:'ยกเลิก', confirmButtonText:'ตรวจสอบรายการ'
+    });
+    if (!choice.isConfirmed || !active()) return;
+    const item = years.find(row => String(row.year) === choice.value);
+    if (!item) return;
+    const {year,count,approved,pending,revision} = item;
+    const today = new Date(Date.now() + 7 * 3600000);
+    const fiscalYear = today.getUTCFullYear() + 543 + (today.getUTCMonth() >= 9 ? 1 : 0);
+    const result = await Swal.fire({
+      titleText:`ลบรายการจองปีงบประมาณ ${year}?`,
+      html:`<div class="text-start">
+        <p>วันเริ่มใช้รถ ${period(year)}</p>
+        <p><strong>ทั้งหมด ${count} รายการ</strong><br>อนุมัติแล้ว ${approved} · รออนุมัติ ${pending} · อื่น ๆ ${count-approved-pending}</p>
+        ${year >= fiscalYear ? '<p class="alert alert-warning">ปีงบประมาณนี้ยังไม่สิ้นสุด การลบจะรวมถึงรายการที่จองล่วงหน้าไว้ด้วย</p>' : ''}
+        <p class="text-danger fw-bold">เมื่อลบแล้วจะกู้คืนจากหน้าเว็บไม่ได้</p>
+        <label for="delete-year-confirm">พิมพ์ ${year} เพื่อยืนยันปีงบประมาณ</label>
+        <input class="form-control mb-3" id="delete-year-confirm" autocomplete="off" maxlength="4" inputmode="numeric">
+        <label for="delete-year-password">รหัสผ่าน Admin ของคุณ</label>
+        <input class="form-control" type="password" id="delete-year-password" autocomplete="off">
+      </div>`,
+      showCancelButton:true, focusConfirm:false, focusCancel:true,
+      cancelButtonText:'ยกเลิก', confirmButtonText:`ลบ ${count} รายการ`, confirmButtonColor:'#b91c1c',
+      showLoaderOnConfirm:true, allowEscapeKey:()=>!Swal.isLoading(), allowOutsideClick:()=>!Swal.isLoading(),
+      preConfirm:async()=>{
+        if (!active()) return false;
+        const typed = document.getElementById('delete-year-confirm').value;
+        const field = document.getElementById('delete-year-password');
+        if (typed !== String(year) || !field.value) {
+          Swal.showValidationMessage('กรุณาพิมพ์ปีงบประมาณให้ตรงและกรอกรหัสผ่าน Admin');
+          return false;
+        }
+        const password = field.value;
+        field.value = '';
+        const saved = await gasCall('deleteBookingYear',year,typed,password,revision);
+        if (!saved?.success) {
+          Swal.showValidationMessage(escapeAttr(saved?.message || 'ลบไม่สำเร็จ'));
+          return false;
+        }
+        return saved;
+      }
+    });
+    if (!result.isConfirmed || !active()) return;
+    APP.allBookings = [];
+    await Swal.fire({icon:'success',title:'ลบรายการจองแล้ว',text:`ปีงบประมาณ ${year} จำนวน ${result.value.count} รายการ`});
+    await loadBookings(null,true);
+  } catch (err) {
+    if (active()) Swal.fire({icon:'error',title:'กรุณาตรวจสอบข้อมูลอีกครั้ง',text:err.message});
+  } finally {
+    button.disabled = false;
+  }
+}

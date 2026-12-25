@@ -2,6 +2,7 @@ import {auth,config,accountLabels} from './accounts.mjs';
 import {fleet,fleetAction} from './fleet.mjs';
 import {usage} from './usage.mjs';
 import {notifyAdmins,pushSettings} from './push.mjs';
+import {bookingYears,deleteBookingYear} from './booking-years.mjs';
 const origin = 'https://cpdkhonkaen.github.io';
 const rememberedSessionName = '__Host-car-booking-session';
 const sessionTokenPattern = /^cb3\.[a-f0-9-]{72}$/;
@@ -23,7 +24,7 @@ const reads = new Set(['getInitialData','getBookings','getDrivers','getVehicles'
 const accountWrites = new Set(['changePassword','disableLegacyPasswords','createBookingAccount','deleteBookingAccount']);
 const guestMethods = new Set(['getInitialData','getSessionUser','logoutSession']);
 const methods = new Set([...reads,'getSessionUser','loginWithPassword','logoutSession','cloudUsage','adminAccounts',
-  ...accountWrites,'bookingPush','checkBookingPush',
+  ...accountWrites,'bookingPush','checkBookingPush','bookingYears','deleteBookingYear',
   'requestCancelBooking','requestEditBookingDateTime','saveBooking','printVehiclePermissionForm',
   'approveBooking','rejectBooking','changeBookingStatus','toggleVehicleRequestSentStatus','editBookingBooker',
   'applyEditBookingDateTimeRequest','clearEditBookingDateTimeRequest','assignDriver',
@@ -72,7 +73,7 @@ async function data(db,fn,range) {
   if(fn==='getVehicles')return vehicles();
   if(fn==='getDrivers')return drivers();
   const bookings=()=>rows(range?db.prepare(rangeSql).bind(range.from,range.to)
-    :db.prepare('SELECT * FROM bookings ORDER BY source_row DESC'));
+    :db.prepare("SELECT * FROM bookings WHERE สถานะ IS NOT '__reserved_id__' ORDER BY source_row DESC"));
   if(fn==='getBookings')return bookings();
   const initial=fn==='getInitialData';
   const [v,d,b,badge]=await Promise.all([initial?vehicles():undefined,initial?drivers():undefined,bookings(),db.prepare(badgeSql).first()]);
@@ -149,6 +150,11 @@ export async function api(request,env,ctx){
       }
       if(fn==='readSystemSettings')return reply({ok:true,result:await syncSettings(env,signed)});
       if(env.BRIDGE_READ_ONLY==='1'&&fn!=='readSystemSettings')return reply({ok:false,error:'ระบบปิดปรับปรุง'},503);
+      if(fn==='bookingYears')return reply({ok:true,result:await bookingYears(env.DB)});
+      if(fn==='deleteBookingYear'){
+        if(!admin||!session.confirmedAdmin)return reply({ok:false,error:'ไม่มีสิทธิ์ใช้งาน'},403);
+        return reply({ok:true,result:await deleteBookingYear(env.DB,args[0],args[1],args[3])});
+      }
       if(fn==='bookingPush'||fn==='checkBookingPush'){
         if(!admin||authToken!==rememberedToken(request))return reply({ok:false,error:'กรุณาอนุญาตคุกกี้และล็อกอินเป็น Admin บนอุปกรณ์นี้'},403);
         const result=fn==='checkBookingPush'

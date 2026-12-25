@@ -46,6 +46,37 @@ assert.equal((await login(old)).success,false);
 const token=(await login(next)).authToken;
 assert.ok(token);
 const admin=(...args)=>run(token,...args);
+// Exercise deletion on disposable fiscal-year boundaries in the in-memory copy only.
+{
+  d.exec('DELETE FROM login_limits');
+  const add=d.prepare("INSERT INTO bookings(source_row,ID,วันที่เริ่ม,วันที่สิ้นสุด,สถานะ,ชื่อผู้จอง) VALUES(?,?,?,?,?,?)");
+  const serial=Date.parse('2036-10-01T00:00Z')/86400000+25569;
+  add.run(8001,'BK9001','2036-09-30','2036-10-02','รออนุมัติ','test');
+  add.run(8002,'BK9002',serial,serial,'รออนุมัติ','test');
+  add.run(8003,'BK9003','2037-10-01','2037-10-01','รออนุมัติ','test');
+  add.run(8004,'BK9004','2037-09-30','2037-10-01','ไม่อนุมัติ','test');
+  const preview=async()=> (await admin('bookingYears')).find(r=>r.year===2580);
+  const {count,pending,revision}=await preview();
+  assert.equal(count,2);
+  assert.equal(pending,1);
+  const args=['deleteBookingYear',2580,'2580',next,revision];
+  assert.equal(await run(u,...args),403);
+  assert.equal(await run(u,'bookingYears'),403);
+  assert.equal((await admin('deleteBookingYear',2580,'2580',basic,revision)).success,false);
+  assert.equal((await admin('deleteBookingYear',2580,'2579',next,revision)).success,false);
+  env.BRIDGE_READ_ONLY='1';
+  assert.equal(await admin(...args),503);
+  delete env.BRIDGE_READ_ONLY;
+  d.exec("UPDATE bookings SET สถานะ='ไม่อนุมัติ' WHERE ID='BK9002'");
+  assert.equal((await admin(...args)).success,false);
+  assert.equal((await preview()).count,2);
+  args[4]=(await preview()).revision;
+  assert.deepEqual(await admin(...args),{success:true,year:2580,count:2});
+  assert.equal(await preview(),undefined);
+  assert.deepEqual((await admin('getBookings')).filter(r=>/^BK900/.test(r.ID)).map(r=>r.ID),['BK9003','BK9001']);
+  assert.equal(d.prepare("SELECT ชื่อผู้จอง FROM bookings WHERE ID='BK9004'").get().ชื่อผู้จอง,null);
+  d.exec('DELETE FROM bookings WHERE source_row BETWEEN 8001 AND 8004');
+}
 assert.ok((await admin('cloudUsage')).requests>0);
 assert.equal(await admin('saveSystemNotifications',{}),400);
 assert.ok((await admin('saveSystemNotifications',{newBooking:true,cancelRequest:false,editTimeRequest:true,expiry:false,driverLeave:true})).success);

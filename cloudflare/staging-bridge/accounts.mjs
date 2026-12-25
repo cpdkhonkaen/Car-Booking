@@ -110,6 +110,10 @@ export async function auth(env,request,cfg,legacy,fn,args,token){
     const verified=await check(password);
     return verified && keyOf(verified)===keyOf(user);
   };
+  if(fn==='deleteBookingYear'&&user.role==='Admin'){
+    if(!await currentAdmin(args[2]))return bad('รหัสผ่าน Admin ไม่ถูกต้อง');
+    return {user,confirmedAdmin:true};
+  }
   const replaceCredentials=async updated=>db.prepare(
     "UPDATE app_config SET value=? WHERE key='credentials' AND value=? AND EXISTS (SELECT 1 FROM app_config WHERE key='cloudPasswordsOnly') RETURNING key"
   ).bind(JSON.stringify(updated),JSON.stringify(savedEntries)).first();

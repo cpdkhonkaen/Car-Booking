@@ -13,7 +13,7 @@
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
   <script src="./install.js" defer></script>
-  <script src="./admin-settings.js?v=20261213-3" defer></script>
+  <script src="./admin-settings.js?v=20261224-1" defer></script>
   <link rel="stylesheet" href="./cloud-admin.css?v=20261213-5">
 
   <!-- Google Fonts -->
@@ -4353,9 +4353,6 @@
       <i class="bi bi-gear nav-icon" aria-hidden="true"></i>
       <span>จัดการระบบ</span>
     </button>
-    <button type="button" class="nav-item" id="nav-cloud-usage" onclick="navigate('cloud-usage')" hidden>
-      <i class="bi bi-cloud nav-icon" aria-hidden="true"></i><span>การใช้งาน Cloudflare</span>
-    </button>
 
   </nav>
 
@@ -4664,6 +4661,9 @@
        PAGE: ADMIN PANEL
   =================================================== -->
   <section class="page" id="page-cloud-usage">
+    <button type="button" class="btn btn-outline-secondary mb-3" onclick="navigate('system-settings')">
+      <i class="bi bi-arrow-left me-1" aria-hidden="true"></i> กลับไปจัดการระบบ
+    </button>
     <div class="usage-hero">
       <i class="bi bi-cloud"></i>
       <div><h4 class="fw-bold mb-1">การใช้งาน Cloudflare</h4>ตรวจโควตา Worker และ D1 ของระบบ เพื่อป้องกันการใช้งานเกินลิมิตฟรี</div>
@@ -4678,6 +4678,10 @@
     <p id="usage-info" role="status" class="mt-3"></p>
   </section>
   <section class="page" id="page-system-settings">
+    <button type="button" class="btn btn-outline-primary mb-3" id="nav-cloud-usage" onclick="navigate('cloud-usage')" hidden>
+      <i class="bi bi-cloud me-1" aria-hidden="true"></i> การใช้งาน Cloudflare
+      <i class="bi bi-chevron-right ms-2" aria-hidden="true"></i>
+    </button>
     <div class="admin-panels">
     <div class="card">
       <div class="card-header-custom"><h5><i class="bi bi-people"></i> จัดการบัญชีผู้ใช้</h5></div>
@@ -4708,7 +4712,6 @@
       <div class="card-body-custom">
         <p id="system-settings-status" role="status"></p>
         <p id="system-integrations" hidden></p>
-        <button class="btn btn-outline-primary mb-3" onclick="navigate('cloud-usage')"><i class="bi bi-cloud"></i> การใช้งาน Cloudflare</button>
         <form id="system-settings-form" hidden>
           <fieldset class="mb-3">
             <legend class="fs-6">การแจ้งเตือนทาง LINE</legend>
@@ -4753,6 +4756,18 @@
         <button type="button" id="disable-legacy-passwords" class="btn btn-outline-primary" hidden>ใช้เฉพาะรหัส Cloudflare</button>
       </div>
     </div>
+    </div>
+    <div class="card mt-3 border-danger-subtle">
+      <div class="card-header-custom">
+        <h5><i class="bi bi-trash3 text-danger me-1"></i> ลบรายการจองตามปีงบประมาณ</h5>
+      </div>
+      <div class="card-body-custom">
+        <p class="mb-2">นับตามวันเริ่มใช้รถ ตั้งแต่ 1 ตุลาคม ถึง 30 กันยายน แม้เดินทางข้ามปีงบประมาณ</p>
+        <p class="small text-secondary">ลบรายการจองทุกสถานะในระบบเท่านั้น ข้อมูลรถ คนขับ บัญชีผู้ใช้ กิจกรรมใน Google Calendar และไฟล์ PDF ที่ออกแล้วจะยังอยู่</p>
+        <button type="button" class="btn btn-outline-danger" onclick="reviewBookingYear(this)">
+          <i class="bi bi-calendar3 me-1"></i> เลือกปีงบประมาณเพื่อตรวจสอบ
+        </button>
+      </div>
     </div>
   </section>
 
@@ -5203,7 +5218,7 @@ const calendarCache = new Map();
 const DATA_MUTATION_FUNCTIONS = new Set([
   'saveVehicle', 'updateVehicle', 'deleteVehicle',
   'saveDriver', 'updateDriver', 'updateDriverLeave', 'updateDriverStatus', 'deleteDriver',
-  'saveBooking', 'editBookingBooker', 'approveBooking', 'rejectBooking', 'requestCancelBooking',
+  'saveBooking', 'editBookingBooker', 'deleteBookingYear', 'approveBooking', 'rejectBooking', 'requestCancelBooking',
   'requestEditBookingDateTime', 'applyEditBookingDateTimeRequest', 'clearEditBookingDateTimeRequest',
   'changeBookingStatus', 'toggleVehicleRequestSentStatus', 'assignDriver', 'normalizeDriverStatuses',
   'syncApprovedBookingsToCalendar',
@@ -6005,11 +6020,12 @@ function activatePage(page) {
   document.getElementById('page-title').textContent = PAGE_TITLES[page] || page;
 
   // Highlight nav
+  const navPage = page === 'cloud-usage' ? 'system-settings' : page;
   document.querySelectorAll('.nav-item').forEach(btn => {
-    if (btn.getAttribute('onclick')?.includes(`'${page}'`)) btn.classList.add('active');
+    if (btn.getAttribute('onclick')?.includes(`'${navPage}'`)) btn.classList.add('active');
   });
   document.querySelectorAll('#mobile-nav [data-page]').forEach(button => {
-    if (button.dataset.page === page) button.setAttribute('aria-current', 'page');
+    if (button.dataset.page === navPage) button.setAttribute('aria-current', 'page');
     else button.removeAttribute('aria-current');
   });
 
