@@ -17,7 +17,7 @@
   <link rel="stylesheet" href="./cloud-admin.css?v=20261213-5">
 
   <!-- Google Fonts -->
-  <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@300;400;500;600;700&family=IBM+Plex+Sans+Thai:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@300;400;500;600;700&family=IBM+Plex+Sans+Thai:wght@300;400;500;600;700&family=Kanit:wght@600&display=swap" rel="stylesheet" />
 
   <!-- Bootstrap 5 -->
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" />
@@ -74,10 +74,11 @@
       position: fixed;
       inset: 0;
       z-index: 5000;
-      min-height: 100vh;
       display: flex;
-      align-items: safe center;
-      justify-content: center;
+      flex-direction: column;
+      align-items: center;
+      justify-content: safe center;
+      isolation: isolate;
       overflow-y: auto;
       padding: 24px;
       background: #031644 url('./login-ribbon.webp') center / 100% 100% no-repeat;
@@ -85,6 +86,116 @@
 
     #login-screen.hidden {
       display: none;
+    }
+
+    #login-screen .login-card { flex: none; }
+    .login-lights {
+      position: fixed;
+      inset: 0;
+      z-index: -1;
+      overflow: hidden;
+      pointer-events: none;
+    }
+    .login-lights::before, .login-lights::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+    }
+    .login-lights::before {
+      background: radial-gradient(ellipse at 14% 9%, #00ecff35, transparent 34%),
+                  radial-gradient(ellipse at 60% 44%, #215bff33, transparent 56%),
+                  radial-gradient(ellipse at 90% 90%, #00dfff3b, transparent 34%);
+      animation: login-aura 9s ease-in-out infinite alternate;
+    }
+    .login-lights::after {
+      width: 36%;
+      mask-image: linear-gradient(90deg, transparent, black 24% 76%, transparent);
+      background: linear-gradient(110deg, transparent 25%, #3ecfff08 47%, #96fcff12 52%, transparent 65%);
+      animation: login-flow 15s linear infinite;
+    }
+    .login-lights svg { width: 100%; height: 100%; }
+    .login-lights path {
+      fill: none;
+      stroke: #baffff;
+      stroke-width: 1.8;
+      stroke-linecap: round;
+      stroke-dasharray: 13 107;
+      stroke-dashoffset: 15;
+      filter: drop-shadow(0 0 3px #00faff) drop-shadow(0 0 7px #008cff);
+      animation: login-ribbon 9s ease-in-out infinite;
+    }
+    .login-lights path:nth-child(even) {
+      stroke: #53efff;
+      animation-duration: 12s;
+      animation-delay: -8s;
+    }
+    .login-lights path:nth-child(3) { animation-delay: -4s; }
+    .login-lights path:nth-child(4) { animation-delay: -2s; }
+    .login-lights i {
+      position: absolute;
+      left: var(--x);
+      top: var(--y);
+      width: 3px;
+      height: 3px;
+      border-radius: 50%;
+      background: #caffff;
+      box-shadow: 0 0 5px 1px #4eeeff, 0 0 12px 2px #108aff;
+      animation: login-drift 12s ease-in-out var(--delay) infinite alternate;
+    }
+    .login-lights i:nth-of-type(even) { width: 2px; height: 2px; animation-duration: 17s; }
+    .login-slogan {
+      flex: none;
+      max-width: 100%;
+      margin: clamp(12px, 2vh, 24px) 0 0;
+      padding: .12em .25em;
+      text-align: center;
+      font: 600 clamp(20px, 2.12vw, 40px)/1.45 'Kanit', var(--font);
+      color: #fff3bb;
+      transform: skewX(-6deg);
+      filter: drop-shadow(0 2px 0 #07183e) drop-shadow(0 3px 3px #000b) drop-shadow(0 0 7px #27bbff66);
+    }
+    .login-slogan span { display: inline-block; }
+    @supports (background-clip: text) or (-webkit-background-clip: text) {
+      .login-slogan {
+        background-image:
+          linear-gradient(110deg, transparent 42%, #ffffffeb 50%, transparent 58%),
+          linear-gradient(100deg, #ffed82, #ffab4e 22%, #45ffcc 40%, #6eeaff 54%, #c899ff 65%, #ff8cdc 75%, #ffe576 90%, #ffed82);
+        background-size: 280% 100%, 114% 100%;
+        background-position: 100% 0, 0 0;
+        background-repeat: no-repeat;
+        -webkit-background-clip: text;
+        background-clip: text;
+        color: transparent;
+        animation: login-shimmer 5s linear infinite;
+      }
+    }
+    @keyframes login-aura { from { opacity: .32; } to { opacity: .95; } }
+    @keyframes login-flow { from { transform: translateX(-110%); } to { transform: translateX(300%); } }
+    @keyframes login-ribbon { to { stroke-dashoffset: -105; } }
+    @keyframes login-drift {
+      from { opacity: .18; transform: translate(-5px, 12px); }
+      to { opacity: .8; transform: translate(9px, -32px); }
+    }
+    @keyframes login-shimmer {
+      0% { background-position: 100% 0, 0 0; }
+      45% { background-position: 0 0, 100% 0; }
+      100% { background-position: 0 0, 0 0; }
+    }
+    @media (max-width: 768px) {
+      .login-slogan { font-size: clamp(16px, 4.65vw, 23px); }
+      .login-lights i:nth-of-type(n+6), .login-lights path:nth-child(even) { display: none; }
+      .login-lights path { filter: drop-shadow(0 0 4px #00eaff); stroke-width: 3; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .login-lights::before, .login-lights::after, .login-lights i, .login-lights path, .login-slogan {
+        animation: none;
+      }
+      .login-lights::after, .login-lights svg { display: none; }
+      .login-lights i { opacity: .45; }
+      #login-screen .login-button, #login-screen .login-input { transition: none; transform: none; }
+    }
+    @media (forced-colors: active) {
+      .login-slogan { color: CanvasText; background: none; filter: none; }
     }
 
     .login-card {
@@ -4258,6 +4369,20 @@
 
 <!-- ===================== LOGIN SCREEN ===================== -->
 <div id="login-screen">
+  <div class="login-lights" aria-hidden="true">
+    <svg viewBox="0 0 1672 941" preserveAspectRatio="none" focusable="false">
+      <path pathLength="100" d="M0 187 C95 129 207 99 341 63 S491 21 557 0"/>
+      <path pathLength="100" d="M0 363 Q88 252 200 161 Q265 108 320 70 Q383 43 439 0"/>
+      <path pathLength="100" d="M1672 746 Q1598 802 1500 830 C1380 862 1180 846 1050 868 Q880 892 805 941"/>
+      <path pathLength="100" d="M1672 526 Q1588 626 1500 696 Q1430 751 1300 832"/>
+    </svg>
+    <i style="--x:7%;--y:41%;--delay:-8s"></i><i style="--x:81%;--y:13%;--delay:-3s"></i>
+    <i style="--x:92%;--y:58%;--delay:-16s"></i><i style="--x:22%;--y:89%;--delay:-6s"></i>
+    <i style="--x:58%;--y:7%;--delay:-11s"></i><i style="--x:16%;--y:66%;--delay:-4s"></i>
+    <i style="--x:25%;--y:31%;--delay:-10s"></i><i style="--x:72%;--y:39%;--delay:-2s"></i>
+    <i style="--x:84%;--y:72%;--delay:-7s"></i><i style="--x:37%;--y:12%;--delay:-18s"></i>
+    <i style="--x:4%;--y:77%;--delay:-14s"></i><i style="--x:94%;--y:25%;--delay:-9s"></i>
+  </div>
   <form class="login-card" id="login-form" onsubmit="handleLoginSubmit(event)">
     <div class="login-logo">
       <img data-office-logo alt="สำนักงานสหกรณ์จังหวัดขอนแก่น">
@@ -4273,6 +4398,7 @@
     <div class="login-error" id="login-error"></div>
     <button type="button" class="login-install" data-install-app hidden>ติดตั้งแอป</button>
   </form>
+  <p class="login-slogan"><span>ยกระดับงานราชการด้วยเทคโนโลยีดิจิทัล</span> <span>สู่การบริหารงานที่มีประสิทธิภาพ</span></p>
 </div>
 
 <!-- ===================== SIDEBAR ===================== -->
